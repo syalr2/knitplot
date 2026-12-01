@@ -4,6 +4,7 @@ import {
   ChangeEvent,
   PointerEvent as ReactPointerEvent,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -14,12 +15,25 @@ import {
   MAX_CHART_STITCHES,
   PaletteColor,
 } from "@/lib/chart";
+import { MAX_PALETTE_COLOURS } from "@/lib/palette-colours";
+import {
+  refineImageImport,
+  type ImportResult,
+  type PaletteEdit,
+} from "@/lib/image-import-refinement";
+import { ConnectedKnitPreview } from "./connected-knit-preview";
+
+const IMAGE_COLOUR_COUNTS = Array.from(
+  { length: MAX_PALETTE_COLOURS - 1 },
+  (_, index) => index + 2,
+);
 
 export type FitMode = "cover" | "contain";
 export type ColorCountChoice = number | { min: number; max: number };
 type SizeMode = "current" | "image";
 type PaletteMode = "image" | "existing";
 type Rgb = [number, number, number];
+type ColourDistance = (first: Rgb, second: Rgb) => number;
 export type CropPosition = { x: number; y: number };
 
 type Props = {
@@ -32,6 +46,20 @@ function distanceSquared(first: Rgb, second: Rgb) {
   const green = first[1] - second[1];
   const blue = first[2] - second[2];
   return red * red + green * green + blue * blue;
+}
+
+// Weight colour differences by visual sensitivity, without converting every
+// stitch into another colour space on every clustering pass.
+function perceivedDistance(first: Rgb, second: Rgb) {
+  const redMean = (first[0] + second[0]) / 2;
+  const red = first[0] - second[0];
+  const green = first[1] - second[1];
+  const blue = first[2] - second[2];
+  return (
+    (2 + redMean / 256) * red ** 2 +
+    4 * green ** 2 +
+    (2 + (255 - redMean) / 256) * blue ** 2
+  );
 }
 
 function rgbToHex([red, green, blue]: Rgb) {
@@ -53,7 +81,12 @@ function hexToRgb(hex: string): Rgb {
   ];
 }
 
-function chooseStartingCenters(samples: Rgb[], count: number) {
+function chooseStartingCenters(
+  samples: Rgb[],
+  count: number,
+  locked: Rgb[],
+  distance: ColourDistance,
+) {
   const buckets = new Map<
     string,
     { count: number; red: number; green: number; blue: number }
@@ -98,15 +131,15 @@ function chooseStartingCenters(samples: Rgb[], count: number) {
       .sort((first, second) => second.count - first.count);
   }
 
-  const centers: Rgb[] = [[...candidates[0].color] as Rgb];
+  const centers: Rgb[] = locked.length ? [...locked] : [candidates[0].color];
 
-  while (centers.length < count && centers.length < candidates.length) {
+  while (centers.length < count) {
     let best = candidates[0];
     let bestScore = -1;
 
     for (const candidate of candidates) {
       const nearestDistance = Math.min(
-        ...centers.map((center) => distanceSquared(candidate.color, center)),
+        ...centers.map((center) => distance(candidate.color, center)),
       );
       const score = nearestDistance * (1 + Math.log2(candidate.count + 1));
       if (score > bestScore) {
@@ -173,8 +206,18 @@ function dominantCellColor(
   ] as Rgb;
 }
 
-function reduceColors(samples: Rgb[], requestedCount: number) {
-  let centers = chooseStartingCenters(samples, requestedCount);
+function reduceColors(
+  samples: Rgb[],
+  requestedCount: number,
+  locked: Rgb[] = [],
+  distance: ColourDistance = distanceSquared,
+) {
+  let centers = chooseStartingCenters(
+    samples,
+    requestedCount,
+    locked,
+    distance,
+  );
   let assignments = new Array(samples.length).fill(0);
 
   for (let iteration = 0; iteration < 12; iteration += 1) {
@@ -184,10 +227,10 @@ function reduceColors(samples: Rgb[], requestedCount: number) {
       let nearest = 0;
       let nearestDistance = Number.POSITIVE_INFINITY;
       centers.forEach((center, index) => {
-        const distance = distanceSquared(sample, center);
-        if (distance < nearestDistance) {
+        const difference = distance(sample, center);
+        if (difference < nearestDistance) {
           nearest = index;
-          nearestDistance = distance;
+          nearestDistance = difference;
         }
       });
       totals[nearest][0] += sample[0];
@@ -199,7 +242,7 @@ function reduceColors(samples: Rgb[], requestedCount: number) {
 
     centers = centers.map((center, index) => {
       const total = totals[index];
-      return total[3]
+      return index >= locked.length && total[3]
         ? ([
             total[0] / total[3],
             total[1] / total[3],
@@ -215,7 +258,7 @@ function reduceColors(samples: Rgb[], requestedCount: number) {
   });
   const clusters = centers
     .map((center, index) => ({ center, count: counts[index], oldIndex: index }))
-    .filter((cluster) => cluster.count > 0)
+    .filter((cluster) => cluster.count > 0 || cluster.oldIndex < locked.length)
     .sort((first, second) => second.count - first.count);
 
   const oldToNew = new Map(
@@ -333,6 +376,7 @@ function CropPreview({
   position,
   zoom,
   onPositionChange,
+  onPick,
 }: {
   image: HTMLImageElement;
   aspect: number;
@@ -340,6 +384,7 @@ function CropPreview({
   position: CropPosition;
   zoom: number;
   onPositionChange: (position: CropPosition) => void;
+  onPick?: (hex: string) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<{
@@ -374,6 +419,30 @@ function CropPreview({
   }, [aspect, fit, image, position, zoom]);
 
   function handlePointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    if (onPick) {
+      const canvas = event.currentTarget;
+      const bounds = canvas.getBoundingClientRect();
+      const scale = Math.min(
+        bounds.width / canvas.width,
+        bounds.height / canvas.height,
+      );
+      const x = Math.floor(
+        (event.clientX -
+          bounds.left -
+          (bounds.width - canvas.width * scale) / 2) /
+          scale,
+      );
+      const y = Math.floor(
+        (event.clientY -
+          bounds.top -
+          (bounds.height - canvas.height * scale) / 2) /
+          scale,
+      );
+      if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) return;
+      const pixel = canvas.getContext("2d")?.getImageData(x, y, 1, 1).data;
+      if (pixel) onPick(rgbToHex([pixel[0], pixel[1], pixel[2]]));
+      return;
+    }
     if (fit !== "cover") return;
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
@@ -410,7 +479,7 @@ function CropPreview({
   return (
     <canvas
       ref={canvasRef}
-      className={fit === "cover" ? "crop-canvas draggable" : "crop-canvas"}
+      className={`crop-canvas${onPick ? " eyedropper" : fit === "cover" ? " draggable" : ""}`}
       role="img"
       aria-label="Image crop preview"
       onPointerDown={handlePointerDown}
@@ -433,13 +502,14 @@ export function convertImage(
   position: CropPosition,
   zoom: number,
   paletteMode: PaletteMode = "image",
+  refinement?: { lockedHexes: readonly string[] },
 ) {
   const cellHeight = 8;
-  const cellWidth = Math.max(
-    1,
-    Math.round(cellHeight * cellAspectRatio(document)),
-  );
-  const sampleWidth = document.width * cellWidth;
+  const stitchWidth = cellHeight * cellAspectRatio(document);
+  const cellWidth = Math.max(1, Math.round(stitchWidth));
+  const sampleWidth = refinement
+    ? Math.max(document.width, Math.round(document.width * stitchWidth))
+    : document.width * cellWidth;
   const sampleHeight = document.height * cellHeight;
   const canvas = window.document.createElement("canvas");
   canvas.width = sampleWidth;
@@ -463,13 +533,15 @@ export function convertImage(
 
   for (let row = 0; row < document.height; row += 1) {
     for (let column = 0; column < document.width; column += 1) {
+      const startX = Math.round((column * sampleWidth) / document.width);
+      const endX = Math.round(((column + 1) * sampleWidth) / document.width);
       samples.push(
         dominantCellColor(
           pixels,
           sampleWidth,
-          column * cellWidth,
+          startX,
           row * cellHeight,
-          cellWidth,
+          endX - startX,
           cellHeight,
         ),
       );
@@ -495,7 +567,15 @@ export function convertImage(
     return { palette: document.palette.map((color) => ({ ...color })), cells };
   }
 
-  const reduced = reduceColorsForChoice(samples, colorCount);
+  const reduced =
+    refinement && typeof colorCount === "number"
+      ? reduceColors(
+          samples,
+          colorCount,
+          refinement.lockedHexes.map(hexToRgb),
+          perceivedDistance,
+        )
+      : reduceColorsForChoice(samples, colorCount);
   const importKey = Date.now();
   const palette = reduced.colors.map((color, index) => ({
     id: `import-${importKey}-${index}`,
@@ -511,8 +591,58 @@ export function convertImage(
   return { palette, cells };
 }
 
+function ImportChartPreview({ document }: { document: ChartDocument }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const { width, height } = document;
+  const grid = useMemo(() => {
+    const minor: string[] = [];
+    const major: string[] = [];
+    for (let column = 1; column < width; column++) {
+      (column % 5 === 0 ? major : minor).push(`M${column} 0V${height}`);
+    }
+    for (let row = 1; row < height; row++) {
+      (row % 5 === 0 ? major : minor).push(`M0 ${row}H${width}`);
+    }
+    return { minor: minor.join(" "), major: major.join(" ") };
+  }, [height, width]);
+  useEffect(() => {
+    const context = canvasRef.current?.getContext("2d");
+    if (!context) return;
+    const colors = new Map(document.palette.map(({ id, hex }) => [id, hex]));
+    document.cells.forEach((row, y) => {
+      row.forEach((id, x) => {
+        context.fillStyle = colors.get(id) ?? "#ffffff";
+        context.fillRect(x, y, 1, 1);
+      });
+    });
+  }, [document]);
+  return (
+    <div className="image-import-chart">
+      <canvas
+        ref={canvasRef}
+        className="image-import-chart-canvas"
+        width={width}
+        height={height}
+        role="img"
+        aria-label="Converted chart at your gauge"
+      />
+      <svg
+        className="image-import-chart-grid"
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path d={grid.minor} vectorEffect="non-scaling-stroke" />
+        <path d={grid.major} vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+  );
+}
+
 export function ImageImporter({ document, onImport }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLElement>(null);
   const imageUrlRef = useRef<string | null>(null);
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -530,6 +660,19 @@ export function ImageImporter({ document, onImport }: Props) {
   const [paletteMode, setPaletteMode] = useState<PaletteMode>("image");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [lockedHexes, setLockedHexes] = useState<string[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [lockHex, setLockHex] = useState("");
+  const [cleanSpeckles, setCleanSpeckles] = useState(false);
+  const [previewView, setPreviewView] = useState<"chart" | "knitted">("chart");
+  const [conversion, setConversion] = useState<{
+    request: object;
+    result: ImportResult | null;
+  } | null>(null);
+  const [paletteEdits, setPaletteEdits] = useState<{
+    source: ImportResult;
+    edits: Record<string, PaletteEdit>;
+  } | null>(null);
 
   function releaseImage() {
     if (imageUrlRef.current) URL.revokeObjectURL(imageUrlRef.current);
@@ -548,11 +691,39 @@ export function ImageImporter({ document, onImport }: Props) {
 
   useEffect(() => {
     if (!previewUrl) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const trigger = triggerRef.current;
+    dialog.focus();
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") releaseImage();
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        releaseImage();
+      }
+      if (event.key !== "Tab") return;
+      const controls = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), input:not(:disabled), select:not(:disabled)",
+        ),
+      );
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (!first || !last) return;
+      const active = dialog.ownerDocument.activeElement;
+      if (
+        active === dialog ||
+        !dialog.contains(active) ||
+        (event.shiftKey ? active === first : active === last)
+      ) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
     };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
+    window.addEventListener("keydown", closeOnEscape, true);
+    return () => {
+      window.removeEventListener("keydown", closeOnEscape, true);
+      trigger?.focus();
+    };
   }, [previewUrl]);
 
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
@@ -574,6 +745,12 @@ export function ImageImporter({ document, onImport }: Props) {
     setCropPosition({ x: 50, y: 50 });
     setCropZoom(1);
     setPaletteMode("image");
+    setLockedHexes([]);
+    setPicking(false);
+    setLockHex("");
+    setCleanSpeckles(false);
+    setPreviewView("chart");
+    setPaletteEdits(null);
     setLoading(true);
     const url = URL.createObjectURL(file);
     imageUrlRef.current = url;
@@ -593,27 +770,33 @@ export function ImageImporter({ document, onImport }: Props) {
   }
 
   function createChart() {
-    if (!image) return;
-    try {
-      const targetDocument = {
-        ...document,
-        width: finalWidth,
-        height: finalHeight,
+    if (!refined) return;
+    onImport(
+      refined.palette.map((color) => ({ ...color })),
+      refined.cells.map((row) => [...row]),
+    );
+    releaseImage();
+  }
+
+  function lockColour(hex: string) {
+    if (!/^#[0-9a-f]{6}$/i.test(hex) || lockedHexes.length >= colorCount)
+      return;
+    const normalized = hex.toLowerCase();
+    if (!lockedHexes.includes(normalized))
+      setLockedHexes([...lockedHexes, normalized]);
+    setLockHex("");
+    setPicking(false);
+  }
+
+  function editPalette(id: string, edit: PaletteEdit) {
+    if (!base) return;
+    setPaletteEdits((current) => {
+      const edits = current?.source === base ? current.edits : {};
+      return {
+        source: base,
+        edits: { ...edits, [id]: { ...edits[id], ...edit } },
       };
-      const result = convertImage(
-        image,
-        targetDocument,
-        colorCount,
-        fit,
-        cropPosition,
-        cropZoom,
-        paletteMode,
-      );
-      onImport(result.palette, result.cells);
-      releaseImage();
-    } catch {
-      setError("The image could not be converted. Please try another file.");
-    }
+    });
   }
 
   const imageAspect = image ? image.naturalWidth / image.naturalHeight : 1;
@@ -629,6 +812,92 @@ export function ImageImporter({ document, onImport }: Props) {
       ? Math.max(1, Math.min(MAX_CHART_ROWS, matchedHeight))
       : document.height;
   const physicalAspect = (finalWidth * cellAspectRatio(document)) / finalHeight;
+  const previewFrame = {
+    aspectRatio: physicalAspect,
+    maxWidth: `${48 * physicalAspect}vh`,
+  };
+  const request = useMemo(
+    () => ({
+      image,
+      document: { ...document, width: finalWidth, height: finalHeight },
+      colorCount,
+      fit,
+      cropPosition,
+      cropZoom,
+      paletteMode,
+      lockedHexes,
+    }),
+    [
+      image,
+      document,
+      finalWidth,
+      finalHeight,
+      colorCount,
+      fit,
+      cropPosition,
+      cropZoom,
+      paletteMode,
+      lockedHexes,
+    ],
+  );
+  useEffect(() => {
+    const { image } = request;
+    if (!image) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const result = convertImage(
+          image,
+          request.document,
+          request.colorCount,
+          request.fit,
+          request.cropPosition,
+          request.cropZoom,
+          request.paletteMode,
+          { lockedHexes: request.lockedHexes },
+        );
+        setConversion({ request, result });
+      } catch {
+        setConversion({ request, result: null });
+      }
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [request]);
+
+  const preview = useMemo(() => {
+    const source = conversion?.request === request ? conversion.result : null;
+    if (!source) return null;
+    const edits = paletteEdits?.source === source ? paletteEdits.edits : null;
+    const lockedIds = new Set(
+      request.paletteMode === "image"
+        ? source.palette
+            .filter((color) => request.lockedHexes.includes(color.hex))
+            .map(({ id }) => id)
+        : [],
+    );
+    const refined = refineImageImport(
+      source,
+      edits ?? {},
+      lockedIds,
+      cleanSpeckles,
+    );
+    const knitDocument = {
+      ...request.document,
+      palette: refined.palette,
+      cells: refined.cells,
+      stitchActions: undefined,
+      stitchCellColors: undefined,
+      stitchPalette: [],
+      stitchColors: {},
+    };
+    return { source, edits, lockedIds, refined, knitDocument };
+  }, [conversion, request, paletteEdits, cleanSpeckles]);
+  const {
+    source: base,
+    edits,
+    lockedIds,
+    refined,
+    knitDocument,
+  } = preview ?? {};
 
   return (
     <>
@@ -640,6 +909,7 @@ export function ImageImporter({ document, onImport }: Props) {
         onChange={chooseFile}
       />
       <button
+        ref={triggerRef}
         className="secondary-button"
         onClick={() => inputRef.current?.click()}
         disabled={loading}
@@ -655,10 +925,12 @@ export function ImageImporter({ document, onImport }: Props) {
       {previewUrl && image ? (
         <div className="modal-backdrop" role="presentation">
           <section
-            className="import-dialog"
+            ref={dialogRef}
+            className="import-dialog image-import-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="import-title"
+            tabIndex={-1}
           >
             <div className="import-dialog-heading">
               <div>
@@ -674,23 +946,111 @@ export function ImageImporter({ document, onImport }: Props) {
               </button>
             </div>
 
-            <div
-              className="import-preview"
-              style={{ aspectRatio: physicalAspect }}
-            >
-              <CropPreview
-                image={image}
-                aspect={physicalAspect}
-                fit={fit}
-                position={cropPosition}
-                zoom={cropZoom}
-                onPositionChange={setCropPosition}
-              />
+            <div className="image-import-previews">
+              <div className="image-import-preview-pane">
+                <h2>Source image</h2>
+                <div className="import-preview" style={previewFrame}>
+                  <CropPreview
+                    image={image}
+                    aspect={physicalAspect}
+                    fit={fit}
+                    position={cropPosition}
+                    zoom={cropZoom}
+                    onPositionChange={setCropPosition}
+                    onPick={
+                      picking && paletteMode === "image"
+                        ? lockColour
+                        : undefined
+                    }
+                  />
+                </div>
+                {fit === "cover" ? (
+                  <label className="image-zoom">
+                    Image zoom
+                    <input
+                      type="range"
+                      min="1"
+                      max="2.5"
+                      step="0.05"
+                      value={cropZoom}
+                      onChange={(event) =>
+                        setCropZoom(Number(event.target.value))
+                      }
+                    />
+                  </label>
+                ) : null}
+                <p className="import-note">
+                  {picking && paletteMode === "image"
+                    ? "Click a colour in the image to keep it."
+                    : fit === "cover"
+                      ? "Drag the image to adjust the crop."
+                      : "Showing the whole image."}
+                </p>
+                {paletteMode === "image" ? (
+                  <button
+                    className="image-import-quiet-action image-import-eyedropper"
+                    type="button"
+                    aria-pressed={picking}
+                    disabled={lockedHexes.length >= colorCount}
+                    onClick={() => setPicking(!picking)}
+                  >
+                    {picking ? "Cancel picking" : "Pick a colour from image"}
+                  </button>
+                ) : null}
+              </div>
+              <div className="image-import-preview-pane">
+                <div className="image-import-preview-heading">
+                  <h2>Preview</h2>
+                  <label className="knit-wake-toggle image-import-view-toggle">
+                    <span
+                      aria-hidden="true"
+                      data-active={previewView === "chart"}
+                    >
+                      Chart
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label="Knitted preview"
+                      checked={previewView === "knitted"}
+                      onChange={(event) =>
+                        setPreviewView(
+                          event.target.checked ? "knitted" : "chart",
+                        )
+                      }
+                    />
+                    <span className="knit-toggle-track" aria-hidden="true" />
+                    <span
+                      aria-hidden="true"
+                      data-active={previewView === "knitted"}
+                    >
+                      Knitted
+                    </span>
+                  </label>
+                </div>
+                <div
+                  className="import-preview image-import-result"
+                  style={previewFrame}
+                >
+                  {knitDocument ? (
+                    previewView === "knitted" ? (
+                      <ConnectedKnitPreview
+                        document={knitDocument}
+                        showDiagnostics={false}
+                      />
+                    ) : (
+                      <ImportChartPreview document={knitDocument} />
+                    )
+                  ) : (
+                    <p role="status">
+                      {conversion?.request === request
+                        ? "Could not render this image."
+                        : "Updating preview…"}
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
-
-            {fit === "cover" ? (
-              <p className="crop-hint">Drag the image to choose the crop.</p>
-            ) : null}
 
             <div className="import-options">
               <label>
@@ -728,8 +1088,12 @@ export function ImageImporter({ document, onImport }: Props) {
                       setColorCount(Number(event.target.value))
                     }
                   >
-                    {[2, 3, 4, 5, 6, 7, 8].map((count) => (
-                      <option key={count} value={count}>
+                    {IMAGE_COLOUR_COUNTS.map((count) => (
+                      <option
+                        key={count}
+                        value={count}
+                        disabled={count < lockedHexes.length}
+                      >
                         {count}
                       </option>
                     ))}
@@ -766,18 +1130,144 @@ export function ImageImporter({ document, onImport }: Props) {
               ) : null}
             </div>
 
-            {fit === "cover" ? (
-              <label className="image-zoom">
-                Image zoom
-                <input
-                  type="range"
-                  min="1"
-                  max="2.5"
-                  step="0.05"
-                  value={cropZoom}
-                  onChange={(event) => setCropZoom(Number(event.target.value))}
-                />
-              </label>
+            <label className="image-import-cleanup">
+              <input
+                type="checkbox"
+                checked={cleanSpeckles}
+                onChange={(event) => setCleanSpeckles(event.target.checked)}
+              />
+              Clean up isolated stitches
+              {cleanSpeckles && refined ? (
+                <span>· {refined.removedSpeckles} changed</span>
+              ) : null}
+            </label>
+
+            {paletteMode === "image" ? (
+              <section
+                className="image-import-palette"
+                aria-label="Import palette"
+              >
+                <div className="image-import-palette-heading">
+                  <h2>Palette</h2>
+                  {edits ? (
+                    <button
+                      className="image-import-quiet-action"
+                      type="button"
+                      aria-label="Reset replacements and merges"
+                      onClick={() => setPaletteEdits(null)}
+                    >
+                      Reset edits
+                    </button>
+                  ) : null}
+                </div>
+                <div className="image-import-palette-tools">
+                  {lockedHexes.length < colorCount ? (
+                    <label>
+                      Lock a hex colour
+                      <input
+                        placeholder="#2244AA"
+                        value={lockHex}
+                        maxLength={7}
+                        onChange={(event) => setLockHex(event.target.value)}
+                      />
+                    </label>
+                  ) : null}
+                  {/^(?:#)?[0-9a-f]{6}$/i.test(lockHex.trim()) ? (
+                    <button
+                      className="image-import-quiet-action"
+                      type="button"
+                      onClick={() =>
+                        lockColour(`#${lockHex.trim().replace(/^#/, "")}`)
+                      }
+                    >
+                      Lock colour
+                    </button>
+                  ) : null}
+                </div>
+                <p className="import-note">
+                  Locked colours stay in the palette and are protected from
+                  cleanup. Finish cropping and picking colours before replacing
+                  or merging swatches.
+                </p>
+                {lockedHexes.length >= colorCount ? (
+                  <p className="import-note">
+                    Increase the number of colours or unlock one to pick
+                    another.
+                  </p>
+                ) : null}
+                {refined ? (
+                  <ul className="image-import-swatches">
+                    {refined.palette.map((color, index) => {
+                      const locked = lockedIds?.has(color.id);
+                      return (
+                        <li key={color.id}>
+                          {locked ? (
+                            <span
+                              className="image-import-locked-swatch"
+                              style={{ backgroundColor: color.hex }}
+                            />
+                          ) : (
+                            <input
+                              type="color"
+                              aria-label={`Replace colour ${index + 1}`}
+                              value={color.hex}
+                              onChange={(event) =>
+                                editPalette(color.id, {
+                                  hex: event.target.value,
+                                })
+                              }
+                            />
+                          )}
+                          <span>
+                            <strong>{color.hex.toUpperCase()}</strong>
+                            <small>
+                              {refined.counts[color.id] ?? 0} stitches
+                            </small>
+                          </span>
+                          {locked ? (
+                            <button
+                              type="button"
+                              className="image-import-row-action"
+                              aria-label={`Unlock ${color.hex.toUpperCase()}`}
+                              onClick={() =>
+                                setLockedHexes(
+                                  lockedHexes.filter(
+                                    (hex) => hex !== color.hex,
+                                  ),
+                                )
+                              }
+                            >
+                              Unlock
+                            </button>
+                          ) : refined.palette.length > 2 ? (
+                            <select
+                              className="image-import-row-action"
+                              aria-label={`Merge colour ${index + 1} into`}
+                              value=""
+                              onChange={(event) =>
+                                editPalette(color.id, {
+                                  mergeInto: event.target.value,
+                                })
+                              }
+                            >
+                              <option value="" disabled>
+                                Merge…
+                              </option>
+                              {refined.palette
+                                .filter(({ id }) => id !== color.id)
+                                .map((target) => (
+                                  <option key={target.id} value={target.id}>
+                                    {target.hex.toUpperCase()}
+                                  </option>
+                                ))}
+                            </select>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
+              </section>
             ) : null}
 
             <p className="import-note">
@@ -790,8 +1280,17 @@ export function ImageImporter({ document, onImport }: Props) {
               </p>
             ) : null}
             <div className="import-actions">
-              <button onClick={releaseImage}>Cancel</button>
-              <button className="primary-button" onClick={createChart}>
+              <button
+                className="image-import-quiet-action"
+                onClick={releaseImage}
+              >
+                Cancel
+              </button>
+              <button
+                className="primary-button"
+                onClick={createChart}
+                disabled={!refined}
+              >
                 Create chart
               </button>
             </div>

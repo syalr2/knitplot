@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import sharp from "sharp";
 import {
   cloneDocument,
   defaultDocument,
@@ -26,6 +27,170 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("knitplot-tutorial-v1", "seen"),
   );
+});
+
+test("From image can import a 20-colour palette", async ({ page }) => {
+  const width = 180;
+  const height = 120;
+  const pixels = Buffer.alloc(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const offset = (y * width + x) * 3;
+      pixels[offset] = Math.floor(x / 36) * 63;
+      pixels[offset + 1] = Math.floor(y / 30) * 85;
+      pixels[offset + 2] = 128;
+    }
+  }
+  const image = await sharp(pixels, { raw: { width, height, channels: 3 } })
+    .png()
+    .toBuffer();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "From image", exact: true }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "twenty-swatches.png",
+    mimeType: "image/png",
+    buffer: image,
+  });
+
+  const dialog = page.getByRole("dialog", { name: "Import image" });
+  const sourceImage = dialog.getByRole("img", { name: "Image crop preview" });
+  const zoom = dialog.getByRole("slider", { name: "Image zoom" });
+  const imageBounds = (await sourceImage.boundingBox())!;
+  const zoomLabel = dialog.locator("label").filter({
+    has: page.getByRole("slider", { name: "Image zoom" }),
+  });
+  const zoomBounds = (await zoomLabel.boundingBox())!;
+  const gap = zoomBounds.y - (imageBounds.y + imageBounds.height);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(12);
+  await zoom.press("ArrowRight");
+  await expect(zoom).toHaveValue("1.05");
+  await zoom.press("Home");
+  await dialog.getByLabel("Number of colours").selectOption("20");
+  await expect(dialog.getByRole("listitem")).toHaveCount(20);
+  expect(
+    await dialog.evaluate((element) => element.scrollWidth),
+  ).toBeLessThanOrEqual(
+    await dialog.evaluate((element) => element.clientWidth),
+  );
+  await dialog.getByRole("button", { name: "Create chart" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".palette-list .palette-hex")).toHaveCount(20);
+});
+
+test("From image previews, locks, replaces and merges before importing", async ({
+  page,
+}) => {
+  const source = await sharp({
+    create: { width: 180, height: 120, channels: 3, background: "#885544" },
+  })
+    .composite([
+      {
+        input: {
+          create: {
+            width: 65,
+            height: 120,
+            channels: 3,
+            background: "#eeccaa",
+          },
+        },
+        top: 0,
+        left: 0,
+      },
+      {
+        input: {
+          create: {
+            width: 70,
+            height: 120,
+            channels: 3,
+            background: "#2244aa",
+          },
+        },
+        top: 0,
+        left: 110,
+      },
+    ])
+    .png()
+    .toBuffer();
+
+  await page.goto("/");
+  const trigger = page.getByRole("button", { name: "From image", exact: true });
+  const chooser = page.waitForEvent("filechooser");
+  await trigger.click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "three-colours.png",
+    mimeType: "image/png",
+    buffer: source,
+  });
+  const dialog = page.getByRole("dialog", { name: "Import image" });
+  await expect(dialog).toBeFocused();
+  await dialog.getByLabel("Number of colours").selectOption("3");
+  await expect(
+    dialog.getByRole("img", { name: "Converted chart at your gauge" }),
+  ).toBeVisible();
+
+  await dialog
+    .getByRole("button", { name: "Pick a colour from image" })
+    .click();
+  const crop = dialog.getByRole("img", { name: "Image crop preview" });
+  const bounds = (await crop.boundingBox())!;
+  await crop.click({
+    position: { x: bounds.width * 0.9, y: bounds.height / 2 },
+  });
+  await expect(
+    dialog.getByRole("button", { name: "Unlock #2244AA" }),
+  ).toBeVisible();
+  await dialog
+    .getByRole("checkbox", { name: /Clean up isolated stitches/ })
+    .check();
+  const swatches = dialog.getByRole("region", { name: "Import palette" });
+  await expect(swatches.getByRole("listitem")).toHaveCount(3);
+
+  await swatches.locator('input[type="color"]').first().fill("#665533");
+  await expect(
+    swatches.getByRole("strong").filter({ hasText: "#665533" }),
+  ).toBeVisible();
+  const toMerge = swatches
+    .getByRole("listitem")
+    .filter({ has: page.locator('input[type="color"]') })
+    .last();
+  await toMerge.getByRole("combobox").selectOption({ label: "#665533" });
+  await expect(swatches.getByRole("listitem")).toHaveCount(2);
+
+  const knitted = dialog.getByRole("switch", { name: "Knitted preview" });
+  const grid = dialog.locator(".image-import-chart-grid");
+  await expect(knitted).not.toBeChecked();
+  await expect(grid).toBeVisible();
+  await expect(grid.locator("path").last()).toHaveAttribute("d", /M5 0V/);
+  await knitted.press("Space");
+  await expect(knitted).toBeChecked();
+  await expect(grid).toHaveCount(0);
+  await expect(
+    dialog.getByRole("img", { name: "Photographic knitted fabric preview" }),
+  ).toHaveAttribute("data-preview-state", "ready");
+  await knitted.press("Space");
+  await expect(knitted).not.toBeChecked();
+  await expect(grid).toBeVisible();
+  await expect(
+    dialog.getByRole("img", { name: "Converted chart at your gauge" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Create chart" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(page.locator(".palette-list .palette-hex")).toHaveCount(2);
+  await expect(
+    page.locator(".palette-list .palette-hex").filter({ hasText: "#2244AA" }),
+  ).toHaveCount(1);
+  await expect(
+    page.locator(".palette-list .palette-hex").filter({ hasText: "#665533" }),
+  ).toHaveCount(1);
 });
 
 test("a guest can send feedback from the footer and retry without losing their message", async ({
