@@ -1,4 +1,5 @@
 import { type CellSelection, type ChartDocument } from "./chart";
+import { isSelectedCell } from "./chart-element-selection";
 import {
   copySelectionBlock,
   reduceSelectionEdit,
@@ -161,7 +162,11 @@ export function editYokeSelection(
     ),
   };
   const result = reduceSelectionEdit(
-    { document: transparent, selection },
+    {
+      document: transparent,
+      selection,
+      backgroundColor: "yarn-0",
+    },
     action,
   );
   if (result.document === transparent && result.selection === selection)
@@ -179,7 +184,7 @@ export function editYokeSelection(
         c <= Math.max(area.startColumn, area.endColumn);
         c++
       )
-        touched.add(`${r}:${c}`);
+        if (isSelectedCell(area, r, c)) touched.add(`${r}:${c}`);
   }
   // A transform/move must not silently drop yarn into nonexistent stitches.
   if (

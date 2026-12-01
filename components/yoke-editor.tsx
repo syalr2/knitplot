@@ -11,6 +11,8 @@ import { YokeStandardChart } from "./yoke-standard-chart";
 import { YokeGaugePanel } from "./yoke-gauge-panel";
 import { YokePlanDialog } from "./yoke-plan-dialog";
 import { useYokeTools } from "./use-yoke-tools";
+import { useChartEditorShortcuts } from "./use-chart-editor-shortcuts";
+import { selectAllYokeYarn, selectYokeElement } from "@/lib/yoke-selection";
 import { YokeDrawingTools } from "./yoke-drawing-tools";
 import { YokeRepeatControls } from "./yoke-repeat-controls";
 import { StitchPalettePanel } from "./stitch-palette-panel";
@@ -35,10 +37,12 @@ export function YokeEditor({
   onViewChange,
   stitchDraft,
   onStitchDraftChange,
+  keyboardEnabled = true,
   children,
 }: {
   stitchDraft: YokeStitchDraft;
   onStitchDraftChange: (next: YokeStitchDraft) => void;
+  keyboardEnabled?: boolean;
   view: YokeView;
   onViewChange: (view: YokeView) => void;
   document: ChartDocument;
@@ -57,11 +61,16 @@ export function YokeEditor({
   const target = calculateYokeTargets(project.measurements);
   function setView(next: YokeView) {
     tools.setSelection(null);
+    setPickingYarn(false);
     if (next !== "chart" && tools.tool === "move-increase")
       tools.setTool("pencil");
     onViewChange(next);
   }
   const [selected, setSelected] = useState("yarn-1");
+  const [selectionMode, setSelectionMode] = useState<"area" | "element">(
+    "area",
+  );
+  const [pickingYarn, setPickingYarn] = useState(false);
   const tools = useYokeTools(
     project,
     view,
@@ -120,6 +129,132 @@ export function YokeEditor({
     moving && !moveIncreaseUnavailable,
     changeDrawing,
   );
+  function chooseTool(tool: typeof tools.tool) {
+    setPickingYarn(false);
+    if (tool !== "select") tools.setSelection(null);
+    if (tool === "eraser" || tool === "move-increase") stitches.setAction(null);
+    tools.setTool(tool);
+  }
+  function pickYarn(id: string) {
+    setSelected(id);
+    stitches.setAction(null);
+    stitches.setPicker(false);
+    setPickingYarn(false);
+  }
+  function selectElement(point: { row: number; column: number }) {
+    tools.setSelection(
+      selectYokeElement(
+        project,
+        tools.drawing,
+        tools.scope,
+        point.row,
+        point.column,
+      ),
+    );
+  }
+  function history(step: "undo" | "redo") {
+    tools.setSelection(null);
+    if (step === "undo") undo();
+    else redo();
+  }
+  useChartEditorShortcuts(keyboardEnabled, (event) => {
+    const key = event.key.toLowerCase();
+    if (event.metaKey || event.ctrlKey) {
+      if (key === "z" || key === "y") {
+        history(key === "y" || event.shiftKey ? "redo" : "undo");
+        return true;
+      }
+      if (event.shiftKey) return false;
+      if (key === "a") {
+        chooseTool("select");
+        setSelectionMode("area");
+        tools.setSelection(
+          selectAllYokeYarn(project, tools.drawing, tools.scope, tools.repeat),
+        );
+        return true;
+      }
+      if (
+        (key === "c" || key === "x") &&
+        tools.selection &&
+        !window.getSelection()?.toString()
+      ) {
+        if (key === "c") tools.copy();
+        else tools.cut();
+        return true;
+      }
+      if (key === "v" && tools.clipboard) {
+        tools.paste();
+        chooseTool("select");
+        return true;
+      }
+      return false;
+    }
+    if (key === "escape") {
+      if (pickingYarn) setPickingYarn(false);
+      else if (moving) chooseTool("pencil");
+      else if (tools.selection) tools.setSelection(null);
+      else return false;
+      return true;
+    }
+    if (key === "[" || key === "]") {
+      const count = project.palette.length;
+      pickYarn(`yarn-${(color + (key === "]" ? 1 : -1) + count) % count}`);
+      return true;
+    }
+    switch (key) {
+      case "d":
+      case "f":
+      case "e":
+      case "s":
+        chooseTool(
+          ({ d: "pencil", f: "fill", e: "eraser", s: "select" } as const)[key],
+        );
+        return true;
+      case "i":
+        if (!event.repeat) {
+          if (moving) chooseTool("pencil");
+          setPickingYarn(!pickingYarn);
+        }
+        return true;
+      case "+":
+      case "=":
+      case "-":
+        setZoom(
+          Math.max(
+            view === "chart" ? 100 : 1,
+            Math.min(400, visibleZoom + (key === "-" ? -50 : 50)),
+          ),
+        );
+        return true;
+      case "0":
+        setZoom(100);
+        return true;
+    }
+    if (!tools.selection) return false;
+    if (key === "delete" || key === "backspace") {
+      tools.edit({ type: "erase-yarn" });
+      return true;
+    }
+    const distance = event.shiftKey ? 5 : 1;
+    switch (key) {
+      case "arrowup":
+        tools.moveSelection(-1, 0, distance);
+        return true;
+      case "arrowdown":
+        tools.moveSelection(1, 0, distance);
+        return true;
+      case "arrowleft":
+        tools.moveSelection(0, -1, distance);
+        return true;
+      case "arrowright":
+        tools.moveSelection(0, 1, distance);
+        return true;
+      default:
+        return false;
+    }
+  });
+  const selectingElement =
+    tools.tool === "select" && selectionMode === "element";
   return (
     <>
       <aside className="sidebar panel">
@@ -253,17 +388,17 @@ export function YokeEditor({
             zoom={visibleZoom}
             minimumZoom={view === "chart" ? 100 : 1}
             setZoom={setZoom}
-            undo={() => {
-              tools.setSelection(null);
-              undo();
-            }}
-            redo={() => {
-              tools.setSelection(null);
-              redo();
-            }}
+            undo={() => history("undo")}
+            redo={() => history("redo")}
             canUndo={canUndo}
             canRedo={canRedo}
             onErase={() => stitches.setAction(null)}
+            selectionMode={selectionMode}
+            onSelectionMode={(mode) => {
+              if (mode !== selectionMode) tools.setSelection(null);
+              setSelectionMode(mode);
+            }}
+            onToolChange={chooseTool}
             selectionLabel={
               stitches.action ? `Apply ${stitches.label}` : undefined
             }
@@ -273,6 +408,11 @@ export function YokeEditor({
                 : undefined
             }
           />
+          {pickingYarn ? (
+            <p className="yoke-edit-note" role="status">
+              Click a stitch to pick its yarn colour. Press Esc to cancel.
+            </p>
+          ) : null}
           <div
             className="yoke-view-tabs"
             data-tour="yoke-views"
@@ -438,6 +578,9 @@ export function YokeEditor({
                     : tools.tool
               }
               onCellPick={moving ? move.click : undefined}
+              onYarnPick={pickingYarn ? pickYarn : undefined}
+              onElementSelect={selectingElement ? selectElement : undefined}
+              onSelectionMove={tools.moveSelection}
               onCellPoint={moving ? move.pointAt : undefined}
               moveTarget={move.target}
               selection={
@@ -478,6 +621,16 @@ export function YokeEditor({
               select={tools.tool === "select"}
               selection={tools.selection}
               onSelectionChange={tools.setSelection}
+              onCellPick={
+                pickingYarn
+                  ? (point) =>
+                      pickYarn(
+                        tools.drawing.document.cells[point.row][point.column],
+                      )
+                  : selectingElement
+                    ? selectElement
+                    : undefined
+              }
               highlight={!tools.allRepeats}
               onPaint={(row, column) =>
                 stitches.action

@@ -36,6 +36,8 @@ Press `?` or choose **Keyboard shortcuts** in **Help and examples** for the full
 
 ### Circular yoke designer
 
+The same editing shortcuts work on yoke colourwork. Use **Select → Element** to select a connected motif by its yarn colours. No-stitch cells are skipped, stitch symbols stay in place, and copy and paste work within the current yoke. Arrow keys follow chart coordinates, even in a curved view.
+
 - Plan a top-down circular yoke from body measurements plus ease, or finished garment measurements, using your gauge
 - Adjust the repeat count, increase schedule, and optional back-neck short rows
 - Design in standard chart, one-repeat, half-yoke, and whole-yoke views

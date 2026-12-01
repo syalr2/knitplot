@@ -33,6 +33,7 @@ type Props = {
   select?: boolean;
   selection?: CellSelection | null;
   onSelectionChange?: (value: CellSelection | null) => void;
+  onCellPick?: (point: { row: number; column: number }) => void;
   highlight?: boolean;
   onStrokeEnd?: () => void;
   marks?: Record<string, StitchAction>;
@@ -50,6 +51,7 @@ export function YokeCanvas({
   select = false,
   selection = null,
   onSelectionChange,
+  onCellPick,
   highlight = false,
   onStrokeEnd,
   marks,
@@ -274,10 +276,16 @@ export function YokeCanvas({
         aria-label={`${view === "whole" ? "Whole yoke" : view === "front" ? "Front half" : view === "back" ? "Back half" : view === "repeat" ? "One repeat" : "Standard chart"} ${onPaint ? "drawing canvas" : "chart"}`}
         onPointerDown={(event) => {
           if (navigation.start(event)) return;
-          if ((!onPaint && !select) || event.button !== 0 || !cell(event))
+          if ((!onPaint && !select && !onCellPick) || event.button !== 0)
             return;
+          const found = cell(event);
+          if (!found) return;
           event.preventDefault();
           if (onZoomChange) event.currentTarget.focus({ preventScroll: true });
+          if (onCellPick) {
+            onCellPick(drawing.chartCell(found.row, found.column));
+            return;
+          }
           if (!select) onStrokeStart?.();
           pointer.current = { start: null, last: "", active: true };
           event.currentTarget.setPointerCapture(event.pointerId);

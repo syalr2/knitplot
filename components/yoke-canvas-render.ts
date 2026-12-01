@@ -12,6 +12,7 @@ import { planYokeShortRows } from "@/lib/yoke-short-rows";
 import { shortRowViewCells } from "@/lib/yoke-short-row-layout";
 import { drawYokeProgramCanvas } from "./yoke-program-canvas-render";
 import { drawYokeLabel } from "./yoke-canvas-label";
+import { isSelectedCell } from "@/lib/chart-element-selection";
 
 export function drawYokeCanvas(
   context: CanvasRenderingContext2D,
@@ -45,12 +46,6 @@ export function drawYokeCanvas(
     project.measurements.gaugeRows / project.measurements.gaugeStitches,
   );
   const chart = yokeChart(project);
-  const bounds = selection && {
-    r0: Math.min(selection.startRow, selection.endRow),
-    r1: Math.max(selection.startRow, selection.endRow),
-    c0: Math.min(selection.startColumn, selection.endColumn),
-    c1: Math.max(selection.startColumn, selection.endColumn),
-  };
   function point(row: number, column: number, radial: number) {
     const count = g.shownCounts[row];
     const a = g.startAngle + ((column + 0.5) / count) * g.arc;
@@ -109,7 +104,7 @@ export function drawYokeCanvas(
       context.strokeStyle = "rgba(45,52,45,.45)";
       context.lineWidth = 1 / scale;
       context.stroke();
-      const selected = bounds
+      const selected = selection
         ? {
             row: project.cells.length - 1 - r,
             column:
@@ -120,12 +115,9 @@ export function drawYokeCanvas(
           }
         : null;
       if (
-        bounds &&
+        selection &&
         selected &&
-        selected.row >= bounds.r0 &&
-        selected.row <= bounds.r1 &&
-        selected.column >= bounds.c0 &&
-        selected.column <= bounds.c1
+        isSelectedCell(selection, selected.row, selected.column)
       ) {
         context.fillStyle = "rgba(76,126,168,.25)";
         context.fill();

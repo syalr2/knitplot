@@ -38,6 +38,7 @@ type Props = {
   yarnOnly?: boolean;
   onStrokeEnd?: () => void;
   onCellPick?: (point: ChartPoint) => void;
+  onElementSelect?: (point: ChartPoint) => void;
   onCellPoint?: (point: ChartPoint | null) => void;
   moveTarget?: ChartPoint;
 };
@@ -59,6 +60,7 @@ export function ChartGrid({
   yarnOnly = false,
   onStrokeEnd,
   onCellPick,
+  onElementSelect,
   onCellPoint,
   moveTarget,
 }: Props) {
@@ -148,6 +150,10 @@ export function ChartGrid({
         return;
       }
       if (selectionMode === "element") {
+        if (onElementSelect) {
+          onElementSelect(cell);
+          return;
+        }
         onSelectionChange?.(
           selectChartElement(
             document,

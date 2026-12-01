@@ -902,6 +902,75 @@ test("repeat picker isolates edits and normal selection tools preserve shaping",
   );
 });
 
+test("yoke keyboard editing and Element Select move yarn but preserve shaping", async ({
+  page,
+}) => {
+  await create(page);
+  await page.getByLabel("Edit scope").selectOption("one");
+  const before = (await active(page)).document.yoke!;
+  const rects = page.locator(".chart-svg > g:first-child > rect");
+  const end = async () =>
+    (await active(page)).document.yoke!.cells.at(-1)!.slice(0, 10);
+  await page.keyboard.press("d");
+  await rects.nth(1).click();
+  await page.keyboard.press("]");
+  await rects.nth(3).click();
+  await expect.poll(end).toEqual([0, 1, 0, 2, 0, 0, 0, 0, 0, 0]);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Element", exact: true }).click();
+  await rects.nth(1).click();
+  await expect(page.locator(".chart-element-selection")).toBeVisible();
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(end).toEqual([0, 0, 1, 2, 0, 0, 0, 0, 0, 0]);
+  await page.keyboard.press("Control+z");
+  await expect.poll(end).toEqual([0, 1, 0, 2, 0, 0, 0, 0, 0, 0]);
+  await page.keyboard.press("Control+Shift+z");
+  await expect.poll(end).toEqual([0, 0, 1, 2, 0, 0, 0, 0, 0, 0]);
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Escape");
+  await rects.nth(5).click();
+  await page.keyboard.press("Control+v");
+  await expect.poll(end).toEqual([0, 0, 1, 2, 0, 1, 0, 0, 0, 0]);
+  await page.keyboard.press("Control+x");
+  await expect.poll(end).toEqual([0, 0, 1, 2, 0, 0, 0, 0, 0, 0]);
+  await page.keyboard.press("Control+v");
+  await expect.poll(end).toEqual([0, 0, 1, 2, 0, 1, 0, 0, 0, 0]);
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect
+    .poll(async () => (await active(page)).document.yoke!.cells.at(-1)![10])
+    .toBe(1);
+  await page.keyboard.press("i");
+  await expect(
+    page.getByText(
+      "Click a stitch to pick its yarn colour. Press Esc to cancel.",
+    ),
+  ).toBeVisible();
+  await rects.nth(2).click();
+  await expect(page.locator(".palette-row").nth(1)).toHaveClass(/selected/);
+  await page.keyboard.press("=");
+  const zoom = page.getByLabel("Yoke zoom", { exact: true });
+  await expect(zoom).toHaveValue("150");
+  await page.keyboard.press("0");
+  await expect(zoom).toHaveValue("100");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await expect.poll(end).toEqual(Array(10).fill(0));
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Deselect", exact: true }),
+  ).toBeDisabled();
+  const current = (await active(page)).document.yoke!;
+  expect(current.events).toEqual(before.events);
+  expect(current.cells.map((row) => row.length)).toEqual(
+    before.cells.map((row) => row.length),
+  );
+  await page.keyboard.press("?");
+  await expect(
+    page.getByRole("dialog", { name: "Keyboard shortcuts" }),
+  ).toContainText("Erase yarn colours, keep shaping");
+});
+
 test("curved drawing has readable cells, increase marks, repeat isolation and accurate zoomed selection", async ({
   page,
 }) => {

@@ -21,6 +21,7 @@ export type SelectionBlock = {
 type SelectionState = {
   document: ChartDocument;
   selection: CellSelection | null;
+  backgroundColor?: string;
 };
 export type SelectionEdit =
   | { type: "cut" }
@@ -152,9 +153,9 @@ export function reduceSelectionEdit(
   if (area && !inside(document, area)) return state;
   if (action.type !== "paste" && !area) return state;
   if (action.type === "erase-yarn") {
-    const background = area!.mask
-      ? elementBackground(document)
-      : document.palette[0].id;
+    const background =
+      state.backgroundColor ??
+      (area!.mask ? elementBackground(document) : document.palette[0].id);
     return {
       ...state,
       document: paintYarnCells(document, targets(area!), background),
@@ -172,9 +173,10 @@ export function reduceSelectionEdit(
   let selection = state.selection;
   const layers = editableLayers(document);
   const background =
-    area?.mask && action.type !== "paste"
+    state.backgroundColor ??
+    (area?.mask && action.type !== "paste"
       ? elementBackground(document)
-      : document.palette[0].id;
+      : document.palette[0].id);
   if (action.type === "cut") clear(layers, area!, background);
   else {
     let startRow = area?.startRow ?? 0,

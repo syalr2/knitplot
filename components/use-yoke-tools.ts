@@ -71,6 +71,37 @@ export function useYokeTools(
   function copy() {
     setClipboard(copyYokeSelection(drawing.document, selection));
   }
+  function moveSelection(rows: number, columns: number, distance = 1) {
+    if (!selection) return;
+    let next: ReturnType<typeof editYokeSelection> | undefined;
+    let blocked: unknown;
+    // Try each intervening step so Shift+arrow cannot jump over a gap.
+    for (let step = 1; step <= distance; step++) {
+      try {
+        const candidate = editYokeSelection(
+          project,
+          drawing,
+          selection,
+          {
+            type: "move",
+            rows: rows * step,
+            columns: columns * step,
+          },
+          scope,
+        );
+        if (candidate.selection === selection) break;
+        next = candidate;
+      } catch (error) {
+        blocked = error;
+        break;
+      }
+    }
+    if (next) {
+      if (next.project !== project) change(next.project);
+      setSelection(next.selection);
+      setError("");
+    } else if (blocked instanceof Error) setError(blocked.message);
+  }
   function transform(transform: "horizontal" | "vertical" | "rotate") {
     try {
       if (!selection) {
@@ -137,6 +168,7 @@ export function useYokeTools(
     error,
     clipboard,
     edit,
+    moveSelection,
     copy,
     transform,
     cut: () => {

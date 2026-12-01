@@ -15,6 +15,7 @@ import { planYokeShortRows } from "@/lib/yoke-short-rows";
 import { shortRowViewCells } from "@/lib/yoke-short-row-layout";
 import { resolvedYokeProgram } from "@/lib/yoke-program-state";
 import { drawYokeLabel } from "./yoke-canvas-label";
+import { isSelectedCell } from "@/lib/chart-element-selection";
 
 export function drawYokeProgramCanvas(
   ctx: CanvasRenderingContext2D,
@@ -35,14 +36,6 @@ export function drawYokeProgramCanvas(
   const loops = resolvedYokeProgram(project.program!).map((round) =>
     round.sections.flat(),
   );
-  const bounds = selection
-    ? {
-        r0: Math.min(selection.startRow, selection.endRow),
-        r1: Math.max(selection.startRow, selection.endRow),
-        c0: Math.min(selection.startColumn, selection.endColumn),
-        c1: Math.max(selection.startColumn, selection.endColumn),
-      }
-    : null;
   if (view === "whole" || view === "front" || view === "back") {
     try {
       for (const cell of shortRowViewCells(
@@ -126,14 +119,9 @@ export function drawYokeProgramCanvas(
       ctx.strokeStyle = "rgba(45,52,45,.45)";
       ctx.lineWidth = 1 / scale;
       ctx.stroke();
-      if (bounds && drawing) {
+      if (selection && drawing) {
         const cell = drawing.chartCell(r, slot.loop);
-        if (
-          cell.row >= bounds.r0 &&
-          cell.row <= bounds.r1 &&
-          cell.column >= bounds.c0 &&
-          cell.column <= bounds.c1
-        ) {
+        if (isSelectedCell(selection, cell.row, cell.column)) {
           ctx.fillStyle = "rgba(76,126,168,.25)";
           ctx.fill();
           ctx.strokeStyle = "#346ca0";

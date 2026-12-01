@@ -34,6 +34,28 @@ const groups: Record<Mode, ShortcutGroup[]> = {
   ],
   yoke: [
     {
+      title: "Draw",
+      shortcuts: [
+        ["D / F / E / S", "Draw / Fill / Erase / Select"],
+        ["I", "Pick yarn colour from a stitch"],
+        ["[ / ]", "Previous / next yarn colour"],
+        ["+ / − / 0", "Zoom in / out / reset"],
+      ],
+    },
+    {
+      title: "Edit colourwork",
+      shortcuts: [
+        ["Ctrl or ⌘ + C / X / V", "Copy / Cut / Paste within this yoke"],
+        ["Ctrl or ⌘ + A", "Select real stitches in the current repeat scope"],
+        ["Arrow keys", "Move the selected yarn one chart cell"],
+        ["Shift + arrows", "Move up to five cells without crossing a gap"],
+        ["Delete / Backspace", "Erase yarn colours, keep shaping"],
+        ["Esc", "Cancel colour picking or deselect"],
+        ["Ctrl or ⌘ + Z", "Undo"],
+        ["Ctrl or ⌘ + Shift + Z", "Redo (Ctrl + Y also works)"],
+      ],
+    },
+    {
       title: "Navigate",
       shortcuts: [["Space + drag", "Pan the shaped chart"]],
     },

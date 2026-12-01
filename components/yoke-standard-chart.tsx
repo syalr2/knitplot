@@ -19,6 +19,9 @@ export function YokeStandardChart({
   onStrokeEnd,
   onChartPaint,
   onCellPick,
+  onYarnPick,
+  onElementSelect,
+  onSelectionMove,
   onCellPoint,
   moveTarget,
 }: {
@@ -34,6 +37,9 @@ export function YokeStandardChart({
   onStrokeEnd?: () => void;
   onChartPaint?: (row: number, column: number) => void;
   onCellPick?: (point: ChartPoint) => void;
+  onYarnPick?: (id: string) => void;
+  onElementSelect?: (point: ChartPoint) => void;
+  onSelectionMove?: (rows: number, columns: number) => void;
   onCellPoint?: (point: ChartPoint | null) => void;
   moveTarget?: ChartPoint;
 }) {
@@ -56,6 +62,10 @@ export function YokeStandardChart({
         onStrokeStart={onStrokeStart}
         onStrokeEnd={onStrokeEnd}
         onCellPick={onCellPick}
+        onYarnPick={onYarnPick}
+        selectionMode={onElementSelect ? "element" : "area"}
+        onElementSelect={onElementSelect}
+        onSelectionMove={onSelectionMove}
         onCellPoint={onCellPoint}
         moveTarget={moveTarget}
         onPaint={(chartRow, chartColumn) => {

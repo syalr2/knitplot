@@ -1481,6 +1481,7 @@ export function ChartMaker({
           <>
             <YokeEditor
               key={activeTabId}
+              keyboardEnabled={loaded && !knitModeOpen}
               stitchDraft={yokeStitchDrafts[activeTabId] ?? emptyStitchDraft}
               onStitchDraftChange={(next) =>
                 setYokeStitchDrafts((old) => ({ ...old, [activeTabId]: next }))
