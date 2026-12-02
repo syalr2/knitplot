@@ -1001,6 +1001,89 @@ test("the production chart editor still renders the photographic swatch", async 
   ).toBeGreaterThan(100);
 });
 
+test("a large plain preview varies the photographed grain without changing on refresh", async ({
+  page,
+}, testInfo) => {
+  const tab = newChartTab(
+    {
+      ...defaultDocument,
+      name: "Large plain swatch",
+      width: 96,
+      height: 64,
+      cells: Array.from({ length: 64 }, () =>
+        Array<string>(96).fill("background"),
+      ),
+    },
+    "texture-test",
+  );
+  await page.addInitScript(
+    ({ key, value }) => localStorage.setItem(key, value),
+    { key: STORAGE_KEY, value: JSON.stringify(workspaceSave([tab], tab.id)) },
+  );
+  await page.goto("/");
+  await expect(page.getByRole("textbox", { name: "Chart name" })).toHaveValue(
+    tab.document.name,
+  );
+  const canvas = page.getByRole("img", {
+    name: "Photographic knitted fabric preview",
+    exact: true,
+  });
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
+    timeout: 30_000,
+  });
+  const png = await canvas.evaluate((element) =>
+    (element as HTMLCanvasElement).toDataURL(),
+  );
+  await testInfo.attach("plain fabric", {
+    body: Buffer.from(png.split(",")[1], "base64"),
+    contentType: "image/png",
+  });
+  const { differences, spread } = await canvas.evaluate((element) => {
+    const ctx = (element as HTMLCanvasElement).getContext("2d")!;
+    const patch = (dx: number, dy: number) =>
+      ctx.getImageData(200 + dx, 200 + dy, 180, 180).data;
+    const base = patch(0, 0);
+    // The old texture repeated at four columns/rows. This fixture renders
+    // at 12 by 10 backing pixels per stitch with the desktop test settings.
+    const differences = [
+      [48, 0],
+      [0, 40],
+    ].map(([dx, dy]) => {
+      const shifted = patch(dx, dy);
+      let changed = 0;
+      for (let i = 0; i < base.length; i += 4) {
+        if (Math.abs(base[i] - shifted[i]) > 3) changed++;
+      }
+      return changed / (base.length / 4);
+    });
+    let sum = 0;
+    let squares = 0;
+    for (let i = 0; i < base.length; i += 4) {
+      sum += base[i];
+      squares += base[i] ** 2;
+    }
+    const count = base.length / 4;
+    return {
+      differences,
+      spread: Math.sqrt(squares / count - (sum / count) ** 2),
+    };
+  });
+  for (const difference of differences) expect(difference).toBeGreaterThan(0.2);
+  // Before the final tuning the cream swatch measured about 12.6; a
+  // flat texture would be near 0.
+  expect(spread).toBeLessThan(12);
+  expect(spread).toBeGreaterThan(8);
+  await page.getByRole("button", { name: "Refresh preview" }).click();
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
+    timeout: 30_000,
+  });
+  expect(
+    await canvas.evaluate((element) =>
+      (element as HTMLCanvasElement).toDataURL(),
+    ),
+  ).toBe(png);
+});
+
 test("missing Clerk configuration never grants private chart access", async ({
   request,
 }) => {

@@ -8,7 +8,12 @@ import {
   isYokeSweaterView,
   type YokePreviewView,
 } from "@/lib/yoke-preview-view";
-import { makeReliefSource, makeStitchSprite } from "./knit-preview";
+import {
+  makeReliefSource,
+  makeStitchSprite,
+  makeSwatchReliefSource,
+} from "./knit-preview";
+import { stitchReliefIndex } from "@/lib/stitch-relief";
 
 type Props = {
   document: ChartDocument;
@@ -22,6 +27,8 @@ type Props = {
   stitchSize?: number;
   yokeView?: YokePreviewView;
   yokeRepeat?: number;
+  /** Optional texture override for local swatch comparisons. */
+  buildRelief?: typeof makeReliefSource;
 };
 
 /** A yarn-coloured backing under each visible loop closes subpixel seams
@@ -63,6 +70,9 @@ export function ConnectedKnitPreview({
   stitchSize,
   yokeView,
   yokeRepeat,
+  buildRelief = isYokeSweaterView(yokeView)
+    ? makeReliefSource
+    : makeSwatchReliefSource,
 }: Props) {
   const internalRef = useRef<HTMLCanvasElement>(null),
     ref = canvasRef ?? internalRef;
@@ -70,6 +80,7 @@ export function ConnectedKnitPreview({
   const [failed, setFailed] = useState(false);
   const yokeFrames = useRef<{
     document: ChartDocument;
+    buildRelief: typeof makeReliefSource;
     frames: Map<
       string,
       { canvas: HTMLCanvasElement; width: number; height: number }
@@ -97,8 +108,12 @@ export function ConnectedKnitPreview({
       target.dataset.previewState = "ready";
     }
     const key = `${yokeView}:${yokeRepeat}:${stitchSize}:${repeatX}:${down}:${reflect}:${window.devicePixelRatio}`;
-    if (yokeView && yokeFrames.current?.document !== document)
-      yokeFrames.current = { document, frames: new Map() };
+    if (
+      yokeView &&
+      (yokeFrames.current?.document !== document ||
+        yokeFrames.current.buildRelief !== buildRelief)
+    )
+      yokeFrames.current = { document, buildRelief, frames: new Map() };
     const frames = yokeView ? yokeFrames.current?.frames : undefined;
     const cached = frames?.get(key);
     if (cached && frames) {
@@ -127,7 +142,7 @@ export function ConnectedKnitPreview({
           yokeRepeat,
         );
         if (cancelled || !ref.current) return;
-        const source = makeReliefSource(image);
+        const source = buildRelief(image);
         const unit =
           stitchSize === undefined
             ? Math.max(
@@ -257,23 +272,31 @@ export function ConnectedKnitPreview({
                 : mirror
                   ? offsets.map((x) => -x).reverse()
                   : offsets;
-              // Sample the photo in knitting order, using actual loop positions
-              // rather than placeholder chart columns. Inserting an unworked
-              // chart cell must not introduce a new photographic fibre seam.
-              const photoRow = fabric.rows.length - 1 - r;
-              const col = node.packed % document.width,
-                tileCol = mirror ? document.width - 1 - col : col;
+              // Use packed loop positions across the full repeat layout. A
+              // chart repeat (even a mirrored one) repeats the motif, not the
+              // photo crop sequence, and placeholders do not shift the grain.
+              const photoRow =
+                tile * fabric.rows.length +
+                (verticalMirror ? r : fabric.rows.length - 1 - r);
+              const side = source.cellsPerSide;
+              const sample = stitchReliefIndex(
+                node.packed,
+                photoRow,
+                side * side,
+              );
               const sprite = makeStitchSprite(
                 source,
                 hex,
-                (tileCol + photoRow * 2) % source.cellsPerSide,
-                photoRow % source.cellsPerSide,
+                sample % side,
+                Math.floor(sample / side),
                 renderWidth,
                 rowHeight * hScale,
                 sprites,
                 masks,
                 action,
                 sources,
+                undefined,
+                !document.yoke && !yokeView,
               );
               const verticalOffset =
                 (node.heightScale ?? 1) *
@@ -356,7 +379,17 @@ export function ConnectedKnitPreview({
       image.onload = null;
       image.onerror = null;
     };
-  }, [document, repeatX, down, reflect, stitchSize, ref, yokeView, yokeRepeat]);
+  }, [
+    document,
+    repeatX,
+    down,
+    reflect,
+    stitchSize,
+    ref,
+    yokeView,
+    yokeRepeat,
+    buildRelief,
+  ]);
   return (
     <div>
       <div

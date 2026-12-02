@@ -1,4 +1,5 @@
 import type { ChartDocument } from "./chart";
+import { createStitchReliefSampler } from "./stitch-relief";
 import { yokeFabric } from "./yoke-fabric-preview";
 import { calculateYokeTargets } from "./yoke-plan";
 
@@ -202,14 +203,7 @@ export function renderSweaterPhoto(
     return half ? courseArc(half, (r + 0.5) * pitch.row) : undefined;
   });
 
-  // A constant-size relief tile represents four stitches by four rows, just
-  // like the normal knitted preview. Changing gauge changes its repeat pitch.
-  const wrap = (v: number) => ((v % 4) + 4) % 4;
-  const sampleRelief = (stitch: number, row: number) => {
-    const tx = Math.floor((wrap(stitch) / 4) * relief.width);
-    const ty = Math.floor((wrap(row) / 4) * relief.height);
-    return relief.data[(ty * relief.width + tx) * 4] - 127;
-  };
+  const sampleRelief = createStitchReliefSampler(relief);
   for (let y = 0; y < height; y++) {
     const py = ((y + 0.5) / height) * 1024;
     for (let x = 0; x < width; x++) {
@@ -239,7 +233,7 @@ export function renderSweaterPhoto(
           row = course;
           colour = stitches[Math.floor(stitch)];
         }
-        fibre = sampleRelief(stitch, row);
+        fibre = sampleRelief(stitch, row) - 127;
       } else {
         const sleeve = photoSleeveWeight(dx, py);
         const angle = Math.sign(dx) * 0.43;
@@ -248,8 +242,12 @@ export function renderSweaterPhoto(
         const sleeveRow =
           (py * Math.cos(angle) + dx * Math.sin(angle)) / pitch.row;
         fibre =
-          sampleRelief(stitch, row) * (1 - sleeve) +
-          sampleRelief(sleeveStitch, sleeveRow) * sleeve;
+          (sleeve === 0
+            ? sampleRelief(stitch, row)
+            : sleeve === 1
+              ? sampleRelief(sleeveStitch, sleeveRow)
+              : sampleRelief(stitch, row) * (1 - sleeve) +
+                sampleRelief(sleeveStitch, sleeveRow) * sleeve) - 127;
       }
       const light = lighting[i] / 140;
       const originalLight = data[i] / 140;

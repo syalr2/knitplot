@@ -3,6 +3,11 @@
 import { RefObject, useEffect, useRef, useState } from "react";
 import { ChartDocument, StitchAction, stitchActionAt } from "@/lib/chart";
 import { fabricSurface, layoutFabric } from "@/lib/knit-preview-layout";
+import {
+  RELIEF_CELLS_PER_SIDE,
+  stitchReliefIndex,
+  swatchReliefContrast,
+} from "@/lib/stitch-relief";
 import { paintPhotographicPurl } from "@/components/photographic-purl";
 
 type Props = {
@@ -31,7 +36,6 @@ type StitchSprite = {
 
 const RELIEF_CELL_WIDTH = 92;
 const RELIEF_CELL_HEIGHT = 73.5;
-const RELIEF_CELLS_PER_SIDE = 4;
 const TEXTURE_DEPTH = 1.45;
 const MAX_BACKING_SIZE = 3600;
 
@@ -81,6 +85,76 @@ export function makeReliefSource(image: HTMLImageElement): ReliefSource {
     cellsPerSide: RELIEF_CELLS_PER_SIDE,
   };
 }
+
+/** Mix each original crop with the average crop, aligned stitch for stitch.
+ * Leave the yarn shader, the placement hash and the loop masks untouched. */
+export function reliefSourceWithVariation(
+  variation: number,
+): typeof makeReliefSource {
+  let cached: { src: string; source: ReliefSource } | undefined;
+  return (image) => {
+    if (cached?.src === image.src) return cached.source;
+    const source = makeReliefSource(image);
+    const { sheet, cellsPerSide: side, cellWidth, cellHeight } = source;
+    const cell = document.createElement("canvas");
+    cell.width = Math.round(cellWidth);
+    cell.height = Math.round(cellHeight);
+    const context = cell.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Canvas is unavailable.");
+    const { width, height } = cell;
+    const average = new Float32Array(width * height);
+    const tileWidth = cellWidth * side;
+    const tileHeight = cellHeight * side;
+    for (let row = 0; row < side; row++) {
+      for (let column = 0; column < side; column++) {
+        context.drawImage(
+          sheet,
+          tileWidth + column * cellWidth,
+          tileHeight + row * cellHeight,
+          cellWidth,
+          cellHeight,
+          0,
+          0,
+          width,
+          height,
+        );
+        const pixels = context.getImageData(0, 0, width, height).data;
+        for (let i = 0; i < average.length; i++)
+          average[i] += pixels[i * 4] / (side * side);
+      }
+    }
+    const merged = context.createImageData(width, height);
+    for (let i = 0; i < average.length; i++) {
+      merged.data[i * 4] =
+        merged.data[i * 4 + 1] =
+        merged.data[i * 4 + 2] =
+          average[i];
+      merged.data[i * 4 + 3] = 255;
+    }
+    context.putImageData(merged, 0, 0);
+    const atlas = sheet.getContext("2d");
+    if (!atlas) throw new Error("Canvas is unavailable.");
+    atlas.save();
+    atlas.globalAlpha = 1 - variation;
+    for (let y = 0; y < side * 3; y++)
+      for (let x = 0; x < side * 3; x++)
+        atlas.drawImage(
+          cell,
+          x * cellWidth,
+          y * cellHeight,
+          cellWidth,
+          cellHeight,
+        );
+    atlas.restore();
+    cached = { src: image.src, source };
+    return source;
+  };
+}
+
+export const SWATCH_RELIEF_VARIATION = 0.4;
+export const makeSwatchReliefSource = reliefSourceWithVariation(
+  SWATCH_RELIEF_VARIATION,
+);
 
 function makeStitchMask(
   width: number,
@@ -238,9 +312,10 @@ export function makeStitchSprite(
   action: StitchAction,
   sources: number[],
   backingHex?: string,
+  softenLightYarn = false,
 ): StitchSprite {
   const roundedHeight = Math.max(1, Math.round(height));
-  const key = `${hex}|${tileColumn}|${tileRow}|${width}|${roundedHeight}|${action}|${sources.join(",")}|${backingHex ?? hex}`;
+  const key = `${hex}|${tileColumn}|${tileRow}|${width}|${roundedHeight}|${action}|${sources.join(",")}|${backingHex ?? hex}|${softenLightYarn}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
 
@@ -259,6 +334,8 @@ export function makeStitchSprite(
       maskCache,
       action === "m1r" ? "m1l" : "ssk",
       sources.map((x) => -x).reverse(),
+      undefined,
+      softenLightYarn,
     );
     const canvas = window.document.createElement("canvas");
     canvas.width = left.width;
@@ -291,6 +368,8 @@ export function makeStitchSprite(
   canvas.height = canvasHeight;
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) throw new Error("Canvas is unavailable");
+  const [red, green, blue] = hexToRgb(hex);
+  const contrast = softenLightYarn ? swatchReliefContrast(red, green, blue) : 1;
 
   if (action === "purl") {
     // Keep the recessed loop head where it joins the row above. Its knit V
@@ -306,6 +385,8 @@ export function makeStitchSprite(
       maskCache,
       "knit",
       sources,
+      undefined,
+      softenLightYarn,
     );
     context.save();
     context.beginPath();
@@ -328,6 +409,7 @@ export function makeStitchSprite(
       roundedHeight,
       margin,
       sources.length === 1 ? sources[0] : 0,
+      contrast,
     );
     const sprite = { canvas, margin, width: canvasWidth, height: canvasHeight };
     if (spriteCache.size >= 512)
@@ -359,7 +441,6 @@ export function makeStitchSprite(
 
   const imageData = context.getImageData(0, 0, canvasWidth, canvasHeight);
   const pixels = imageData.data;
-  const [red, green, blue] = hexToRgb(hex);
 
   for (let offset = 0; offset < pixels.length; offset += 4) {
     const relief = pixels[offset] / 128;
@@ -373,9 +454,11 @@ export function makeStitchSprite(
       action === "ssk"
         ? Math.min(12, Math.max(0, relief - 0.97) * 160)
         : Math.max(0, relief - 0.97) * 400;
-    pixels[offset] = red * shade + sheen;
-    pixels[offset + 1] = green * shade + sheen;
-    pixels[offset + 2] = blue * shade + sheen;
+    const softShade = contrast === 1 ? shade : 1 + (shade - 1) * contrast;
+    const softSheen = sheen * contrast;
+    pixels[offset] = red * softShade + softSheen;
+    pixels[offset + 1] = green * softShade + softSheen;
+    pixels[offset + 2] = blue * softShade + softSheen;
     pixels[offset + 3] = 255;
   }
 
@@ -582,18 +665,21 @@ function drawPreview(
                   Math.abs(offset) <= 2 && (action !== "knit" || offset !== 0),
               )
           : [];
+      const side = source.cellsPerSide;
+      const sample = stitchReliefIndex(loop.x, row, side * side);
       const sprite = makeStitchSprite(
         source,
         hex,
-        (loop.column + repeatColumn * document.width + row * 2) %
-          source.cellsPerSide,
-        row % source.cellsPerSide,
+        sample % side,
+        Math.floor(sample / side),
         renderedWidth,
         renderedHeight,
         spriteCache,
         maskCache,
         visualAction,
         sources,
+        undefined,
+        !document.yoke,
       );
       const x = bleed + (placement.x - surface.minX) * stitchWidth;
       const localY = placement.y - surface.minY;
@@ -635,7 +721,7 @@ export function KnitPreview({
   useEffect(() => {
     const image = new Image();
     image.onload = () => {
-      sourceRef.current = makeReliefSource(image);
+      sourceRef.current = makeSwatchReliefSource(image);
       setSourceReady(true);
     };
     image.src = "/textures/merino-relief.png";

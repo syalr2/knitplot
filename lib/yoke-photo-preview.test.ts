@@ -7,6 +7,7 @@ import {
   photoDetailWeight,
   photoSleeveWeight,
   photoStitchPitch,
+  renderSweaterPhoto,
 } from "./yoke-photo-preview";
 import { makeYokeFixture } from "./yoke-test-fixtures";
 import { yokeDocument } from "./yoke-document";
@@ -148,4 +149,49 @@ test("halving stitch and row gauge doubles the mockup's knit texture pitch", () 
   );
   assert.ok(Math.abs(chunky.stitch / fine.stitch - 2) < 0.02);
   assert.ok(Math.abs(chunky.row / fine.row - 2) < 0.02);
+});
+
+test("the sweater torso does not repeat the source photo every four stitches or courses", () => {
+  const document = yokeDocument(
+    makeYokeFixture({
+      measurementMode: "finished",
+      chest: 104,
+      gaugeStitches: 20,
+      gaugeRows: 25,
+      repeats: 8,
+      backRise: 0,
+    }),
+  );
+  assert.deepEqual(photoStitchPitch(document), { stitch: 7.5, row: 6 });
+  const width = 768;
+  const height = 512;
+  const photo = new Uint8ClampedArray(width * height * 4).fill(255);
+  const lighting = new Uint8ClampedArray(photo.length).fill(140);
+  const atlasSize = 32;
+  const atlas = new Uint8ClampedArray(atlasSize ** 2 * 4);
+  for (let y = 0; y < atlasSize; y++) {
+    for (let x = 0; x < atlasSize; x++)
+      atlas[(y * atlasSize + x) * 4] =
+        93 + (Math.floor(x / 8) + Math.floor(y / 8) * 4) * 4;
+  }
+  renderSweaterPhoto(
+    { data: photo, width, height },
+    lighting,
+    { data: atlas, width: atlasSize, height: atlasSize },
+    document,
+  );
+  for (const [dx, dy] of [
+    [15, 0],
+    [0, 12],
+  ]) {
+    let changed = 0;
+    for (let y = 300; y < 360; y++) {
+      for (let x = 325; x < 425; x++) {
+        const a = photo[(y * width + x) * 4];
+        const b = photo[((y + dy) * width + x + dx) * 4];
+        if (Math.abs(a - b) > 2) changed++;
+      }
+    }
+    assert.ok(changed > 3000);
+  }
 });

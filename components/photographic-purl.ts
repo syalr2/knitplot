@@ -37,6 +37,7 @@ export function paintPhotographicPurl(
   height: number,
   margin: number,
   foot: number,
+  contrast: number,
 ) {
   const strip = document.createElement("canvas");
   strip.width = 40;
@@ -75,8 +76,10 @@ export function paintPhotographicPurl(
         relief = pixels.data[i] / 128,
         edge = Math.abs((x - 19.5) / 20);
       const round = 0.68 + 0.32 * Math.sqrt(Math.max(0, 1 - edge * edge));
-      const shade = Math.pow(relief, 1.45) * round,
-        sheen = Math.max(0, relief - 0.97) * 320;
+      const grain = Math.pow(relief, 1.45);
+      const shade =
+          (contrast === 1 ? grain : 1 + (grain - 1) * contrast) * round,
+        sheen = Math.max(0, relief - 0.97) * 320 * contrast;
       for (let c = 0; c < 3; c++) pixels.data[i + c] = rgb[c] * shade + sheen;
       pixels.data[i + 3] = 255 * Math.min(1, Math.max(0, (1 - edge) * 7));
     }
