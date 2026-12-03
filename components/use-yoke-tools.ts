@@ -1,15 +1,16 @@
 "use client";
 import { useMemo, useState } from "react";
 import { type CellSelection, type Tool } from "@/lib/chart";
+import { canRotateSelection, type SelectionEdit } from "@/lib/chart-selection";
 import {
-  canRotateSelection,
-  type SelectionEdit,
-  type SelectionBlock,
-} from "@/lib/chart-selection";
+  copyChartSelection,
+  yarnOnlyClipboard,
+  type ChartClipboard,
+} from "@/lib/chart-clipboard";
 import {
   yokeDrawing,
-  copyYokeSelection,
   editYokeSelection,
+  pasteYokeChartSelection,
   fillYoke,
   copyYokeRepeat,
 } from "@/lib/yoke-editing";
@@ -24,6 +25,7 @@ import { mirrorYoke } from "@/lib/yoke-mirror";
 import { mirrorYokeRepeat } from "@/lib/yoke-repeat-mirror";
 import type { YokeRepeatScope } from "@/lib/yoke-repeat-scope";
 import { yokeRepeatNumber } from "@/lib/yoke-repeat-labels";
+import { useFloatingPlacement } from "./use-floating-placement";
 
 export type YokeTool = Tool | "row-fill" | "move-increase";
 export function useYokeTools(
@@ -31,6 +33,15 @@ export function useYokeTools(
   view: YokeView,
   change: (next: YokeProject, remember?: boolean) => void,
   hasPendingShaping: boolean,
+  {
+    clipboard,
+    onCopy,
+    tabId,
+  }: {
+    clipboard?: ChartClipboard | null;
+    onCopy?: (clipboard: ChartClipboard) => void;
+    tabId: string;
+  },
 ) {
   const [tool, setTool] = useState<YokeTool>("pencil");
   const [editScope, setEditScope] = useState<YokeRepeatScope>(true);
@@ -48,20 +59,22 @@ export function useYokeTools(
     [project, single, activeRepeat],
   );
   const [selection, setSelection] = useState<CellSelection | null>(null);
-  const [clipboard, setClipboard] = useState<SelectionBlock | null>(null);
+  const placement = useFloatingPlacement<{
+    base: YokeProject;
+    result: ReturnType<typeof editYokeSelection>;
+  }>();
+  const floating =
+    placement.value?.base === project ? placement.value.result : null;
   const [error, setError] = useState("");
+  function applyEdit(action: SelectionEdit) {
+    const next = editYokeSelection(project, drawing, selection, action, scope);
+    if (next.project !== project) change(next.project);
+    setSelection(next.selection);
+    setError("");
+  }
   function edit(action: SelectionEdit) {
     try {
-      const next = editYokeSelection(
-        project,
-        drawing,
-        selection,
-        action,
-        scope,
-      );
-      if (next.project !== project) change(next.project);
-      setSelection(next.selection);
-      setError("");
+      applyEdit(action);
     } catch (error) {
       setError(
         error instanceof Error ? error.message : "Could not edit selection.",
@@ -69,7 +82,16 @@ export function useYokeTools(
     }
   }
   function copy() {
-    setClipboard(copyYokeSelection(drawing.document, selection));
+    const copied = copyChartSelection(drawing.document, selection, tabId);
+    if (!copied) return false;
+    const yarn = yarnOnlyClipboard(copied);
+    if (yarn.block.mask && !yarn.block.mask.some((row) => row.some(Boolean))) {
+      setError("Select at least one knitted stitch to copy.");
+      return false;
+    }
+    onCopy?.(yarn);
+    setError("");
+    return true;
   }
   function moveSelection(rows: number, columns: number, distance = 1) {
     if (!selection) return;
@@ -101,6 +123,49 @@ export function useYokeTools(
       setSelection(next.selection);
       setError("");
     } else if (blocked instanceof Error) setError(blocked.message);
+  }
+  function nudgeSelection(rows: number, columns: number, distance = 1) {
+    if (!selection) return;
+    const pending = placement.current();
+    const previous =
+      pending?.base === project ? pending.result.selection : null;
+    const r = previous
+      ? Math.min(previous.startRow, previous.endRow) -
+        Math.min(selection.startRow, selection.endRow)
+      : 0;
+    const c = previous
+      ? Math.min(previous.startColumn, previous.endColumn) -
+        Math.min(selection.startColumn, selection.endColumn)
+      : 0;
+    let result: ReturnType<typeof editYokeSelection> | undefined;
+    for (let step = 1; step <= distance; step++) {
+      try {
+        const dr = r + rows * step,
+          dc = c + columns * step;
+        const next = editYokeSelection(
+          project,
+          drawing,
+          selection,
+          { type: "move", rows: dr, columns: dc },
+          scope,
+        );
+        if (next.selection === selection && (dr || dc)) break;
+        result = next;
+      } catch (error) {
+        if (!result && error instanceof Error) setError(error.message);
+        break;
+      }
+    }
+    if (!result) return;
+    if (result.selection === selection) {
+      placement.cancel();
+      return;
+    }
+    setError("");
+    placement.schedule({ base: project, result }, ({ result: next }) => {
+      if (next.project !== project) change(next.project);
+      setSelection(next.selection);
+    });
   }
   function transform(transform: "horizontal" | "vertical" | "rotate") {
     try {
@@ -163,20 +228,42 @@ export function useYokeTools(
       setSelection(null);
     },
     drawing,
+    floating,
     selection,
     setSelection,
     error,
     clipboard,
     edit,
+    resizeSelection: (width: number, height: number) =>
+      applyEdit({ type: "resize", width, height }),
     moveSelection,
+    nudgeSelection,
     copy,
     transform,
     cut: () => {
-      copy();
-      edit({ type: "cut" });
+      if (copy()) edit({ type: "cut" });
     },
     paste: () => {
-      if (clipboard) edit({ type: "paste", block: clipboard });
+      if (!clipboard) return;
+      try {
+        const next = pasteYokeChartSelection(
+          project,
+          drawing,
+          selection,
+          scope,
+          tabId,
+          clipboard,
+        );
+        if (next.project !== project) change(next.project);
+        setSelection(next.selection);
+        setError("");
+      } catch (error) {
+        setError(
+          error instanceof Error
+            ? error.message
+            : "Could not paste the selection.",
+        );
+      }
     },
     canRotate: !!selection && canRotateSelection(drawing.document, selection),
     clear: () => edit({ type: "fill-yarn", color: "yarn-0" }),

@@ -1,6 +1,4 @@
-import type { YokeField } from "@/lib/yoke-measurement-fields";
-
-export function MeasurementPoint({
+export function MeasurementPoint<Field extends string>({
   x,
   y,
   number,
@@ -13,9 +11,9 @@ export function MeasurementPoint({
   x: number;
   y: number;
   number: number;
-  field: YokeField;
-  active: YokeField;
-  onSelect: (field: YokeField) => void;
+  field: Field;
+  active: Field;
+  onSelect: (field: Field) => void;
   diagram: string;
   disabled?: boolean;
 }) {

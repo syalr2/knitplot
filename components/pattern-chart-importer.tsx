@@ -734,13 +734,22 @@ export function PatternChartImporter({
 
   function finishImport(openKnitMode = false) {
     if (!result) return;
-    onImport(
-      palette,
-      result.cells,
-      result.stitchActions,
-      construction,
-      fileName,
-    );
+    try {
+      onImport(
+        palette,
+        result.cells,
+        result.stitchActions,
+        construction,
+        fileName,
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "The chart could not be imported.",
+      );
+      return;
+    }
     onClose();
     if (openKnitMode) window.setTimeout(onOpenKnitMode, 0);
   }

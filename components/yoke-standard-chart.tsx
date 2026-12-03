@@ -9,6 +9,7 @@ import type { ChartPoint } from "@/lib/yoke-move-increase";
 export function YokeStandardChart({
   project,
   zoom,
+  upsideDown,
   selectedColor,
   onPaint,
   onStrokeStart,
@@ -22,11 +23,13 @@ export function YokeStandardChart({
   onYarnPick,
   onElementSelect,
   onSelectionMove,
+  onSelectionResize,
   onCellPoint,
   moveTarget,
 }: {
   project: YokeProject;
   zoom: number;
+  upsideDown?: boolean;
   selectedColor: number;
   onPaint: (row: number, column: number) => void;
   onStrokeStart: () => void;
@@ -40,6 +43,11 @@ export function YokeStandardChart({
   onYarnPick?: (id: string) => void;
   onElementSelect?: (point: ChartPoint) => void;
   onSelectionMove?: (rows: number, columns: number) => void;
+  onSelectionResize?: (size: {
+    width: number;
+    height: number;
+    anchor: ChartPoint;
+  }) => void;
   onCellPoint?: (point: ChartPoint | null) => void;
   moveTarget?: ChartPoint;
 }) {
@@ -52,6 +60,7 @@ export function YokeStandardChart({
     <div className="yoke-standard-chart">
       <ChartGrid
         yarnOnly
+        upsideDown={upsideDown}
         document={drawing.document}
         tool={tool}
         structureAction={null}
@@ -66,6 +75,7 @@ export function YokeStandardChart({
         selectionMode={onElementSelect ? "element" : "area"}
         onElementSelect={onElementSelect}
         onSelectionMove={onSelectionMove}
+        onSelectionResize={onSelectionResize}
         onCellPoint={onCellPoint}
         moveTarget={moveTarget}
         onPaint={(chartRow, chartColumn) => {

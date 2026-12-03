@@ -1,4 +1,4 @@
-export type Tool = "pencil" | "fill" | "eraser" | "select";
+export type Tool = "pencil" | "fill" | "row-fill" | "eraser" | "select";
 
 export const MAX_CHART_STITCHES = 200;
 export const MAX_CHART_ROWS = 300;
@@ -195,6 +195,7 @@ export const defaultInstructionSettings: InstructionSettings = {
 export type ChartDocument = {
   chartClubSource?: { id: string; handle: string };
   yoke?: import("./yoke-project").YokeProject;
+  garment?: import("./garment-studio").GarmentSettings;
   name: string;
   width: number;
   height: number;
@@ -420,10 +421,29 @@ export function paintYarnCells(
   return { ...document, cells, stitchCellColors };
 }
 
+function fillNeighbours(
+  row: number,
+  column: number,
+  rowOnly: boolean,
+): [number, number][] {
+  return rowOnly
+    ? [
+        [row, column - 1],
+        [row, column + 1],
+      ]
+    : [
+        [row - 1, column],
+        [row + 1, column],
+        [row, column - 1],
+        [row, column + 1],
+      ];
+}
+
 export function yarnFillTargets(
   document: ChartDocument,
   startRow: number,
   startColumn: number,
+  rowOnly = false,
 ): Array<[number, number]> {
   const colour = document.cells[startRow]?.[startColumn];
   if (
@@ -435,12 +455,7 @@ export function yarnFillTargets(
   const visited = new Set([`${startRow}:${startColumn}`]);
   for (let index = 0; index < queue.length; index++) {
     const [row, column] = queue[index];
-    for (const [r, c] of [
-      [row - 1, column],
-      [row + 1, column],
-      [row, column - 1],
-      [row, column + 1],
-    ]) {
+    for (const [r, c] of fillNeighbours(row, column, rowOnly)) {
       const key = `${r}:${c}`;
       if (
         visited.has(key) ||
@@ -459,6 +474,7 @@ export function stitchFillTargets(
   document: ChartDocument,
   startRow: number,
   startColumn: number,
+  rowOnly = false,
 ): Array<[number, number]> {
   const action = stitchActionAt(document, startRow, startColumn);
   const colour = document.cells[startRow]?.[startColumn];
@@ -467,12 +483,7 @@ export function stitchFillTargets(
   const visited = new Set([`${startRow}:${startColumn}`]);
   for (let index = 0; index < queue.length; index++) {
     const [row, column] = queue[index];
-    for (const [r, c] of [
-      [row - 1, column],
-      [row + 1, column],
-      [row, column - 1],
-      [row, column + 1],
-    ]) {
+    for (const [r, c] of fillNeighbours(row, column, rowOnly)) {
       const key = `${r}:${c}`;
       if (visited.has(key) || document.cells[r]?.[c] === undefined) continue;
       if (
@@ -779,6 +790,7 @@ export function cloneDocument(document: ChartDocument): ChartDocument {
   return {
     ...document,
     ...(document.yoke ? { yoke: structuredClone(document.yoke) } : {}),
+    ...(document.garment ? { garment: { ...document.garment } } : {}),
     instructions: { ...defaultInstructionSettings, ...document.instructions },
     guides: {
       symmetry: document.guides?.symmetry ?? "none",

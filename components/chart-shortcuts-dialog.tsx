@@ -1,34 +1,55 @@
 import { useId } from "react";
 
-type Mode = "chart" | "yoke" | "knit";
+type Mode = "chart" | "sock" | "yoke" | "knit";
 type Shortcut = [keys: string, action: string];
 type ShortcutGroup = { title: string; shortcuts: Shortcut[] };
 
+const chartDrawing: Shortcut[] = [
+  ["D / F / E / S", "Draw / Fill / Erase / Select"],
+  ["I", "Pick yarn colour from the chart"],
+  ["[ / ]", "Previous / next yarn colour"],
+  ["+ / − / 0", "Zoom in / out / reset"],
+];
+
+function chartEditing(selectAll: string): ShortcutGroup {
+  return {
+    title: "Edit",
+    shortcuts: [
+      ["Ctrl or ⌘ + C / X / V", "Copy / Cut / Paste"],
+      ["Ctrl or ⌘ + A", selectAll],
+      ["Arrow keys", "Move selection one cell"],
+      ["Shift + arrows", "Move selection up to five cells"],
+      [
+        "Delete / Backspace",
+        "Erase selected yarn colours, keep stitch symbols",
+      ],
+      ["Esc", "Cancel colour picking or deselect"],
+      ["Ctrl or ⌘ + Z", "Undo"],
+      ["Ctrl or ⌘ + Shift + Z", "Redo (Ctrl + Y also works)"],
+    ],
+  };
+}
+
 const groups: Record<Mode, ShortcutGroup[]> = {
   chart: [
+    { title: "Draw", shortcuts: chartDrawing },
+    chartEditing("Select all"),
+  ],
+  sock: [
     {
       title: "Draw",
       shortcuts: [
-        ["D / F / E / S", "Draw / Fill / Erase / Select"],
-        ["I", "Pick yarn colour from the chart"],
-        ["[ / ]", "Previous / next yarn colour"],
-        ["+ / − / 0", "Zoom in / out / reset"],
+        chartDrawing[0],
+        ["R", "Fill row section"],
+        ...chartDrawing.slice(1),
       ],
     },
+    chartEditing("Select all in the active chart (leg or foot)"),
     {
-      title: "Edit",
+      title: "Change view",
       shortcuts: [
-        ["Ctrl or ⌘ + C / X / V", "Copy / Cut / Paste"],
-        ["Ctrl or ⌘ + A", "Select all"],
-        ["Arrow keys", "Move selection one cell"],
-        ["Shift + arrows", "Move selection up to five cells"],
-        [
-          "Delete / Backspace",
-          "Erase selected yarn colours, keep stitch symbols",
-        ],
-        ["Esc", "Cancel colour picking or deselect"],
-        ["Ctrl or ⌘ + Z", "Undo"],
-        ["Ctrl or ⌘ + Shift + Z", "Redo (Ctrl + Y also works)"],
+        ["1 / 2 / 3", "Show leg / foot / both (with a separate foot chart)"],
+        ["U", "Toggle the upside-down drawing view"],
       ],
     },
   ],
@@ -45,7 +66,10 @@ const groups: Record<Mode, ShortcutGroup[]> = {
     {
       title: "Edit colourwork",
       shortcuts: [
-        ["Ctrl or ⌘ + C / X / V", "Copy / Cut / Paste within this yoke"],
+        [
+          "Ctrl or ⌘ + C / X / V",
+          "Copy / Cut / Paste colourwork between chart tabs",
+        ],
         ["Ctrl or ⌘ + A", "Select real stitches in the current repeat scope"],
         ["Arrow keys", "Move the selected yarn one chart cell"],
         ["Shift + arrows", "Move up to five cells without crossing a gap"],
@@ -75,6 +99,7 @@ const groups: Record<Mode, ShortcutGroup[]> = {
 
 const modeLabel: Record<Mode, string> = {
   chart: "Chart Maker",
+  sock: "Sock Studio",
   yoke: "Circular Yoke",
   knit: "Knit Mode",
 };

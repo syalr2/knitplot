@@ -30,17 +30,12 @@ export function useChartEditorState() {
     useState<ChartClipboard | null>(null);
   const [pasteError, setPasteError] = useState("");
   const [pickingYarn, setPickingYarn] = useState(false);
-  const [pickingElementBackground, setPickingElementBackground] =
-    useState(false);
-  const [extraElementBackgroundColours, setExtraElementBackgroundColours] =
-    useState<string[]>([]);
 
   function chooseDrawingTool(next: Tool) {
     setTool(next);
     setStitchPickerOpen(false);
     if (next === "eraser") setStructureAction(null);
     setPickingYarn(false);
-    setPickingElementBackground(false);
   }
 
   function resetChartEditor(palette: ChartDocument["palette"]) {
@@ -50,7 +45,6 @@ export function useChartEditorState() {
     setSelection(null);
     setChartZoom(100);
     setSelectionMode("area");
-    setExtraElementBackgroundColours([]);
     setSelectionMenuOpen(false);
     setPasteError("");
   }
@@ -80,11 +74,6 @@ export function useChartEditorState() {
     setPasteError,
     pickingYarn,
     setPickingYarn,
-    pickingElementBackground,
-    setPickingElementBackground,
-    extraElementBackgroundColours,
-    setExtraElementBackgroundColours,
-    selectingElement: tool === "select" && selectionMode === "element",
     chooseDrawingTool,
     resetChartEditor,
   };

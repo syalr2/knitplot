@@ -1,4 +1,13 @@
 export type ViewPoint = { x: number; y: number };
+
+/** A half-turn around the viewport centre; applying it again undoes it. */
+export function rotateViewPoint(
+  point: ViewPoint,
+  width: number,
+  height: number,
+): ViewPoint {
+  return { x: width - point.x, y: height - point.y };
+}
 /** Counter-clockwise presentation only: neck at left, lower edge at right. */
 export function presentYokePoint(
   point: ViewPoint,

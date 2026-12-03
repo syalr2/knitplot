@@ -1,5 +1,6 @@
 "use client";
 import type { Dispatch, SetStateAction } from "react";
+import { ChartColourInput } from "./chart-colour-input";
 import {
   contrastTextColor,
   stitchActionOptions,
@@ -117,13 +118,10 @@ export function StitchPalettePanel({
                     </span>
                   </span>
                 </button>
-                <input
-                  type="color"
+                <ChartColourInput
                   value={displayColor}
-                  aria-label={`Change ${option?.label ?? action} display colour`}
-                  onChange={(event) =>
-                    changeStitchColor(action, event.target.value)
-                  }
+                  label={`Change ${option?.label ?? action} display colour`}
+                  onCommit={(hex) => changeStitchColor(action, hex)}
                 />
                 <button
                   className="remove-button"

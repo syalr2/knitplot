@@ -26,8 +26,14 @@ type SelectionState = {
 export type SelectionEdit =
   | { type: "cut" }
   | { type: "erase-yarn" }
-  | { type: "paste"; block: SelectionBlock }
+  | { type: "paste"; block: SelectionBlock; yarnOnly?: boolean }
   | { type: "move"; rows: number; columns: number }
+  | {
+      type: "resize";
+      width: number;
+      height: number;
+      anchor?: { row: number; column: number };
+    }
   | { type: "transform"; transform: "horizontal" | "vertical" | "rotate" }
   | { type: "fill-yarn"; color: string }
   | { type: "fill-stitch"; stitch: StitchAction };
@@ -42,6 +48,12 @@ function bounds(selection: CellSelection | null) {
       endColumn: Math.max(selection.startColumn, selection.endColumn),
     }
   );
+}
+export function selectionSize(selection: CellSelection) {
+  return {
+    width: Math.abs(selection.endColumn - selection.startColumn) + 1,
+    height: Math.abs(selection.endRow - selection.startRow) + 1,
+  };
 }
 function inside(document: ChartDocument, area: CellSelection) {
   return (
@@ -117,11 +129,13 @@ function clear(
   layers: SelectionBlock,
   area: CellSelection,
   background: string,
+  yarnOnly = false,
 ) {
   for (const [row, column] of targets(area)) {
+    if (yarnOnly && layers.stitchActions[row][column] === "no-stitch") continue;
     layers.cells[row][column] = background;
     layers.stitchCellColors[row][column] = null;
-    layers.stitchActions[row][column] = "knit";
+    if (!yarnOnly) layers.stitchActions[row][column] = "knit";
   }
 }
 function write(
@@ -129,6 +143,7 @@ function write(
   block: SelectionBlock,
   startRow: number,
   startColumn: number,
+  yarnOnly: boolean,
 ) {
   block.cells.forEach((row, dy) =>
     row.forEach((color, dx) => {
@@ -137,8 +152,11 @@ function write(
       if (block.mask && !block.mask[dy]?.[dx]) return;
       if (layers.cells[y]?.[x] === undefined) return;
       layers.cells[y][x] = color;
-      layers.stitchActions[y][x] = block.stitchActions[dy]?.[dx] ?? "knit";
-      layers.stitchCellColors[y][x] = block.stitchCellColors[dy]?.[dx] ?? null;
+      if (!yarnOnly)
+        layers.stitchActions[y][x] = block.stitchActions[dy]?.[dx] ?? "knit";
+      layers.stitchCellColors[y][x] = yarnOnly
+        ? null
+        : (block.stitchCellColors[dy]?.[dx] ?? null);
     }),
   );
 }
@@ -212,8 +230,87 @@ export function reduceSelectionEdit(
         ...(block.mask ? { mask: transform(block.mask) } : {}),
       };
     }
-    if (action.type !== "paste") clear(layers, area!, background);
-    write(layers, block, startRow, startColumn);
+    const resize = action.type === "resize";
+    if (resize) {
+      const { width, height } = action;
+      const previous = selectionSize(area!);
+      if (width === previous.width && height === previous.height) return state;
+      if (
+        !Number.isInteger(width) ||
+        !Number.isInteger(height) ||
+        width < 1 ||
+        height < 1 ||
+        width > document.width ||
+        height > document.height
+      )
+        throw new Error("The resized selection must fit within the chart.");
+
+      // Use whole-stitch samples at cell centers: no blended yarns or symbols.
+      const sample = <T>(grid: T[][]) =>
+        Array.from({ length: height }, (_, r) =>
+          Array.from(
+            { length: width },
+            (_, c) =>
+              grid[Math.floor(((r + 0.5) * previous.height) / height)][
+                Math.floor(((c + 0.5) * previous.width) / width)
+              ],
+          ),
+        );
+      const sourceMask = block.stitchActions.map((row, r) =>
+        row.map(
+          (stitch, c) =>
+            stitch !== "no-stitch" && (block.mask?.[r]?.[c] ?? true),
+        ),
+      );
+      const mask = sample(sourceMask);
+      if (!mask.some((row) => row.some(Boolean)))
+        throw new Error(
+          "That size would remove the whole motif. Try a larger size.",
+        );
+      startRow =
+        action.anchor?.row ??
+        Math.min(
+          document.height - height,
+          Math.max(0, startRow + Math.floor((previous.height - height) / 2)),
+        );
+      startColumn =
+        action.anchor?.column ??
+        Math.min(
+          document.width - width,
+          Math.max(0, startColumn + Math.floor((previous.width - width) / 2)),
+        );
+      if (
+        !Number.isInteger(startRow) ||
+        !Number.isInteger(startColumn) ||
+        startRow < 0 ||
+        startColumn < 0 ||
+        startRow + height > document.height ||
+        startColumn + width > document.width
+      )
+        throw new Error("The resized selection must fit within the chart.");
+      block = { ...block, cells: sample(block.cells), mask };
+      if (
+        mask.some((row, r) =>
+          row.some(
+            (stitch, c) =>
+              stitch &&
+              stitchActionAt(document, startRow + r, startColumn + c) ===
+                "no-stitch",
+          ),
+        )
+      )
+        throw new Error(
+          "The resized motif would touch a no-stitch cell. Move it first or try a smaller size.",
+        );
+    }
+    if (action.type !== "paste") clear(layers, area!, background, resize);
+    write(
+      layers,
+      block,
+      startRow,
+      startColumn,
+      resize || (action.type === "paste" && !!action.yarnOnly),
+    );
     selection = {
       startRow,
       startColumn,

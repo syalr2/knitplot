@@ -1,6 +1,11 @@
 import { type CellSelection, type ChartDocument } from "./chart";
 import { isSelectedCell } from "./chart-element-selection";
 import {
+  prepareChartPaste,
+  yarnOnlyClipboard,
+  type ChartClipboard,
+} from "./chart-clipboard";
+import {
   copySelectionBlock,
   reduceSelectionEdit,
   type SelectionEdit,
@@ -145,6 +150,39 @@ export function copyYokeSelection(
   return block;
 }
 
+export function pasteYokeChartSelection(
+  project: YokeProject,
+  drawing: ReturnType<typeof yokeDrawing>,
+  selection: CellSelection | null,
+  scope: YokeRepeatScope,
+  tabId: string,
+  clipboard: ChartClipboard,
+) {
+  const { palette, block } = prepareChartPaste(
+    drawing.document,
+    selection,
+    tabId,
+    yarnOnlyClipboard(clipboard),
+    (index) => `yarn-${index}`,
+  );
+  const paletteNames = palette.map(({ name }) => name ?? null);
+  const expanded =
+    palette.length === project.palette.length
+      ? project
+      : {
+          ...project,
+          palette: palette.map(({ hex }) => hex),
+          paletteNames: paletteNames.some(Boolean) ? paletteNames : undefined,
+        };
+  return editYokeSelection(
+    expanded,
+    drawing,
+    selection,
+    { type: "paste", block, yarnOnly: true },
+    scope,
+  );
+}
+
 /** Reuse normal chart selection maths, but never move the shaping layer. */
 export function editYokeSelection(
   project: YokeProject,
@@ -190,6 +228,7 @@ export function editYokeSelection(
   if (
     action.type === "move" ||
     action.type === "transform" ||
+    action.type === "resize" ||
     action.type === "paste"
   ) {
     if (typeof allRepeats !== "boolean") {

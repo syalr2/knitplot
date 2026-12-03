@@ -1,6 +1,22 @@
 export const MAX_PALETTE_COLOURS = 20;
 export const MAX_COLOUR_NAME_LENGTH = 40;
 
+export function sockPaletteName(
+  colour: { id: string; name?: string },
+  index: number,
+) {
+  const starterNames: Record<string, string> = {
+    background: "Main colour",
+    ink: "Contrast",
+    accent: "Brim / cuff",
+  };
+  return colour.name && colour.name !== starterNames[colour.id]
+    ? colour.name
+    : index === 0
+      ? "Background"
+      : `Colour ${index}`;
+}
+
 export function yokePaletteEntries(project: {
   palette: readonly string[];
   paletteNames?: readonly (string | null)[];

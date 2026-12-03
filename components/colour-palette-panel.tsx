@@ -1,9 +1,11 @@
 "use client";
 import { useId, useRef, type Dispatch, type SetStateAction } from "react";
 import type { ChartDocument, StitchAction } from "@/lib/chart";
+import { ChartColourInput } from "./chart-colour-input";
 import {
   MAX_COLOUR_NAME_LENGTH,
   MAX_PALETTE_COLOURS,
+  sockPaletteName,
 } from "@/lib/palette-colours";
 type Props = {
   document: ChartDocument;
@@ -69,7 +71,11 @@ export function ColourPalettePanel({
               <button
                 className="swatch-button"
                 aria-label={
-                  color.name ? `Use ${color.name}` : `Use colour ${index + 1}`
+                  document.garment?.kind === "sock"
+                    ? `Use ${sockPaletteName(color, index)}`
+                    : color.name
+                      ? `Use ${color.name}`
+                      : `Use colour ${index + 1}`
                 }
                 aria-keyshortcuts="F2"
                 onClick={(event) => {
@@ -97,18 +103,17 @@ export function ColourPalettePanel({
                 <span className="swatch" style={{ background: color.hex }} />
                 <span className="palette-name">
                   <span className="palette-colour-name" title={color.name}>
-                    {color.name ?? defaultName(index)}
+                    {document.garment?.kind === "sock"
+                      ? sockPaletteName(color, index)
+                      : (color.name ?? defaultName(index))}
                   </span>
                   <span className="palette-hex">{color.hex.toUpperCase()}</span>
                 </span>
               </button>
-              <input
-                type="color"
+              <ChartColourInput
                 value={color.hex}
-                aria-label={`Change colour ${index + 1}`}
-                onChange={(event) =>
-                  changePaletteColor(color.id, event.target.value)
-                }
+                label={`Change colour ${index + 1}`}
+                onCommit={(hex) => changePaletteColor(color.id, hex)}
               />
               {index > 0 && document.palette.length > 2 ? (
                 <button

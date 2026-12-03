@@ -41,6 +41,7 @@ export function samePreviewFabric(a: ChartDocument, b: ChartDocument) {
     );
   }
   if (a.yoke || b.yoke) return false;
+  if (!sameContent(a.garment, b.garment)) return false;
 
   return (
     a.width === b.width &&

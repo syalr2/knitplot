@@ -1,6 +1,6 @@
 "use client";
 
-import { PointerEvent, useMemo, useRef } from "react";
+import { PointerEvent, useMemo, useRef, useState } from "react";
 import type { ChartPoint } from "@/lib/yoke-move-increase";
 import {
   cellAspectRatio,
@@ -22,17 +22,25 @@ import {
 
 type Props = {
   document: ChartDocument;
+  fitHeight?: boolean;
+  fitHeightRows?: number;
+  chartLabel?: string;
+  upsideDown?: boolean;
+  hideToolHint?: boolean;
   tool?: Tool;
   structureAction?: StitchAction | null;
   selectedColor?: string;
   zoom: number;
   selection?: CellSelection | null;
   selectionMode?: "area" | "element";
-  extraElementBackgroundColours?: readonly string[];
-  onElementBackgroundPick?: (hex: string) => void;
   onYarnPick?: (id: string) => void;
   onSelectionChange?: (selection: CellSelection | null) => void;
   onSelectionMove?: (rows: number, columns: number) => void;
+  onSelectionResize?: (size: {
+    width: number;
+    height: number;
+    anchor: ChartPoint;
+  }) => void;
   onStrokeStart?: () => void;
   onPaint?: (row: number, column: number, flood: boolean) => void;
   yarnOnly?: boolean;
@@ -45,16 +53,20 @@ type Props = {
 
 export function ChartGrid({
   document,
+  fitHeight,
+  fitHeightRows,
+  chartLabel,
+  upsideDown = false,
+  hideToolHint,
   tool = "pencil",
   structureAction,
   zoom,
   selection,
   selectionMode = "area",
-  extraElementBackgroundColours,
-  onElementBackgroundPick,
   onYarnPick,
   onSelectionChange,
   onSelectionMove,
+  onSelectionResize,
   onStrokeStart,
   onPaint,
   yarnOnly = false,
@@ -74,6 +86,15 @@ export function ChartGrid({
     null,
   );
   const selectionOverlay = useRef<SVGGElement>(null);
+  const resizeDrag = useRef<{
+    pointerId: number;
+    north: boolean;
+    west: boolean;
+    fixed: ChartPoint;
+  } | null>(null);
+  const [resizePreview, setResizePreview] = useState<
+    Parameters<NonNullable<Props["onSelectionResize"]>>[0] | null
+  >(null);
   const previousCell = useRef("");
   const aspect = cellAspectRatio(document);
   const selectionOutline = useMemo(
@@ -85,8 +106,12 @@ export function ChartGrid({
   );
   const columnStep = document.width > 40 ? 10 : 5;
   const showEveryRow = document.height <= 24;
+  const chartWidth = document.width * aspect;
+  const chartTransform = upsideDown
+    ? `translate(${chartWidth},${document.height}) rotate(180)`
+    : undefined;
 
-  function cellFromPointer(event: PointerEvent<SVGSVGElement>, limit = false) {
+  function pointFromPointer(event: PointerEvent<SVGSVGElement>) {
     const svg = svgRef.current;
     if (!svg) return null;
     const screenMatrix = svg.getScreenCTM();
@@ -94,9 +119,18 @@ export function ChartGrid({
     const pointer = svg.createSVGPoint();
     pointer.x = event.clientX;
     pointer.y = event.clientY;
-    const local = pointer.matrixTransform(screenMatrix.inverse());
-    const column = Math.floor(local.x / aspect);
-    const row = Math.floor(local.y);
+    return pointer.matrixTransform(screenMatrix.inverse());
+  }
+
+  function cellFromPointer(event: PointerEvent<SVGSVGElement>, limit = false) {
+    const local = pointFromPointer(event);
+    if (!local) return null;
+    const screenColumn = Math.floor(local.x / aspect);
+    const screenRow = Math.floor(local.y);
+    const column = upsideDown
+      ? document.width - 1 - screenColumn
+      : screenColumn;
+    const row = upsideDown ? document.height - 1 - screenRow : screenRow;
     if (limit)
       return {
         row: Math.max(0, Math.min(row, document.height - 1)),
@@ -115,6 +149,25 @@ export function ChartGrid({
   function handlePointerDown(event: PointerEvent<SVGSVGElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
+    const corner =
+      event.target instanceof SVGElement
+        ? event.target.getAttribute("data-resize-corner")
+        : null;
+    if (corner && selectionBounds && onSelectionResize) {
+      const north = corner.startsWith("n");
+      const west = corner.endsWith("w");
+      resizeDrag.current = {
+        pointerId: event.pointerId,
+        north,
+        west,
+        fixed: {
+          row: selectionBounds.row + (north ? selectionBounds.rows : 0),
+          column: selectionBounds.column + (west ? selectionBounds.columns : 0),
+        },
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      return;
+    }
     const cell = cellFromPointer(event);
     if (!cell) return;
     if (onSelectionMove) event.currentTarget.focus({ preventScroll: true });
@@ -129,18 +182,6 @@ export function ChartGrid({
       return;
     }
     if (tool === "select") {
-      if (onElementBackgroundPick) {
-        const yarn = palette.get(document.cells[cell.row][cell.column]);
-        onElementBackgroundPick(
-          chartCellDisplayColor(
-            document,
-            cell.row,
-            cell.column,
-            yarn,
-          ).toLowerCase(),
-        );
-        return;
-      }
       if (
         onSelectionMove &&
         selection &&
@@ -155,12 +196,7 @@ export function ChartGrid({
           return;
         }
         onSelectionChange?.(
-          selectChartElement(
-            document,
-            cell.row,
-            cell.column,
-            extraElementBackgroundColours,
-          ),
+          selectChartElement(document, cell.row, cell.column),
         );
         return;
       }
@@ -177,12 +213,17 @@ export function ChartGrid({
     }
     onStrokeStart?.();
     strokeActive.current = true;
-    drawing.current = tool !== "fill";
+    const fill = tool === "fill" || tool === "row-fill";
+    drawing.current = !fill;
     previousCell.current = `${cell.row}:${cell.column}`;
-    onPaint?.(cell.row, cell.column, tool === "fill");
+    onPaint?.(cell.row, cell.column, fill);
   }
 
   function handlePointerMove(event: PointerEvent<SVGSVGElement>) {
+    if (resizeDrag.current) {
+      setResizePreview(sizeFromPointer(event));
+      return;
+    }
     if (onCellPick) {
       if (event.pointerType !== "touch") onCellPoint?.(cellFromPointer(event));
       return;
@@ -242,6 +283,13 @@ export function ChartGrid({
   }
 
   function endPointerAction(event: PointerEvent<SVGSVGElement>) {
+    if (resizeDrag.current?.pointerId === event.pointerId) {
+      const size = event.type === "pointerup" ? sizeFromPointer(event) : null;
+      resizeDrag.current = null;
+      setResizePreview(null);
+      if (size) onSelectionResize?.(size);
+      return;
+    }
     if (selectionDrag.current) {
       if (selectionDrag.current.pointerId !== event.pointerId) return;
       const offset = event.type === "pointerup" ? dragOffset(event) : null;
@@ -259,6 +307,30 @@ export function ChartGrid({
     if (finish) onStrokeEnd?.();
   }
 
+  function sizeFromPointer(event: PointerEvent<SVGSVGElement>) {
+    const drag = resizeDrag.current;
+    const point = pointFromPointer(event);
+    if (!drag || !point || drag.pointerId !== event.pointerId) return null;
+    const x = Math.round(point.x / aspect);
+    const y = Math.round(point.y);
+    const col = upsideDown ? document.width - x : x;
+    const row = upsideDown ? document.height - y : y;
+    const movingColumn = drag.west
+      ? Math.max(0, Math.min(col, drag.fixed.column - 1))
+      : Math.min(document.width, Math.max(col, drag.fixed.column + 1));
+    const movingRow = drag.north
+      ? Math.max(0, Math.min(row, drag.fixed.row - 1))
+      : Math.min(document.height, Math.max(row, drag.fixed.row + 1));
+    return {
+      width: Math.abs(movingColumn - drag.fixed.column),
+      height: Math.abs(movingRow - drag.fixed.row),
+      anchor: {
+        row: Math.min(movingRow, drag.fixed.row),
+        column: Math.min(movingColumn, drag.fixed.column),
+      },
+    };
+  }
+
   const selectionBounds = selection
     ? {
         row: Math.min(selection.startRow, selection.endRow),
@@ -270,7 +342,7 @@ export function ChartGrid({
 
   return (
     <div
-      className={`chart-frame${readOnly ? " chart-frame-readonly" : ""}`}
+      className={`chart-frame${readOnly ? " chart-frame-readonly" : ""}${fitHeight ? " chart-frame-compact" : ""}`}
       data-tour={readOnly ? undefined : "chart-canvas"}
     >
       <div
@@ -278,7 +350,9 @@ export function ChartGrid({
         style={{
           width: readOnly
             ? `min(${zoom}%, calc(29px + var(--readonly-chart-fit-height, 500px) * ${(document.width * aspect * zoom) / (document.height * 100)}))`
-            : `${zoom}%`,
+            : fitHeight
+              ? `min(${zoom}%, calc(29px + var(--sock-grid-fit-height) * ${(document.width * aspect * zoom) / ((fitHeightRows ?? document.height) * 100)}))`
+              : `${zoom}%`,
         }}
       >
         <div
@@ -286,11 +360,12 @@ export function ChartGrid({
           aria-hidden="true"
           style={{ gridTemplateColumns: `repeat(${document.width}, 1fr)` }}
         >
-          {Array.from({ length: document.width }, (_, index) => (
-            <span key={index}>
-              {(index + 1) % columnStep === 0 ? index + 1 : ""}
-            </span>
-          ))}
+          {Array.from({ length: document.width }, (_, index) => {
+            const number = upsideDown ? document.width - index : index + 1;
+            return (
+              <span key={index}>{number % columnStep === 0 ? number : ""}</span>
+            );
+          })}
         </div>
         <div className="chart-body">
           <div
@@ -300,13 +375,14 @@ export function ChartGrid({
               gridTemplateRows: `repeat(${document.height}, minmax(0, 1fr))`,
             }}
           >
-            {Array.from({ length: document.height }, (_, index) => (
-              <span key={index}>
-                {showEveryRow || (document.height - index) % 5 === 0
-                  ? document.height - index
-                  : ""}
-              </span>
-            ))}
+            {Array.from({ length: document.height }, (_, index) => {
+              const number = upsideDown ? index + 1 : document.height - index;
+              return (
+                <span key={index}>
+                  {showEveryRow || number % 5 === 0 ? number : ""}
+                </span>
+              );
+            })}
           </div>
           <svg
             ref={svgRef}
@@ -316,15 +392,16 @@ export function ChartGrid({
               aspectRatio: `${document.width * aspect} / ${document.height}`,
             }}
             role="img"
+            data-orientation={upsideDown ? "upside-down" : undefined}
             tabIndex={onSelectionMove ? -1 : undefined}
-            aria-label={`${document.width} stitch by ${document.height} row colorwork chart`}
+            aria-label={`${chartLabel ? `${chartLabel}: ` : ""}${document.width} stitch by ${document.height} row colorwork chart`}
             onPointerDown={readOnly ? undefined : handlePointerDown}
             onPointerMove={readOnly ? undefined : handlePointerMove}
             onPointerUp={readOnly ? undefined : endPointerAction}
             onPointerCancel={readOnly ? undefined : endPointerAction}
             onLostPointerCapture={readOnly ? undefined : endPointerAction}
           >
-            <g shapeRendering="crispEdges">
+            <g shapeRendering="crispEdges" transform={chartTransform}>
               {document.cells.flatMap((row, rowIndex) =>
                 row.map((colorId, columnIndex) => {
                   const action = stitchActionAt(
@@ -353,7 +430,11 @@ export function ChartGrid({
                 }),
               )}
             </g>
-            <g className="chart-action-symbols" pointerEvents="none">
+            <g
+              className="chart-action-symbols"
+              pointerEvents="none"
+              transform={chartTransform}
+            >
               {document.cells.flatMap((row, rowIndex) =>
                 row.map((_, columnIndex) => {
                   const action = stitchActionAt(
@@ -374,6 +455,11 @@ export function ChartGrid({
                       style={{ fill: contrastTextColor(background) }}
                       x={(columnIndex + 0.5) * aspect}
                       y={rowIndex + 0.69}
+                      transform={
+                        upsideDown
+                          ? `rotate(180 ${(columnIndex + 0.5) * aspect} ${rowIndex + 0.5})`
+                          : undefined
+                      }
                       textAnchor="middle"
                       fontSize={Math.min(0.45, aspect * 0.35)}
                     >
@@ -385,6 +471,7 @@ export function ChartGrid({
             </g>
             <g
               className="grid-lines"
+              transform={chartTransform}
               shapeRendering="crispEdges"
               pointerEvents="none"
             >
@@ -416,7 +503,11 @@ export function ChartGrid({
               ))}
             </g>
             {!readOnly && document.guides.symmetry !== "none" ? (
-              <g className="symmetry-guide-lines" pointerEvents="none">
+              <g
+                className="symmetry-guide-lines"
+                pointerEvents="none"
+                transform={chartTransform}
+              >
                 {document.guides.symmetry === "horizontal" ||
                 document.guides.symmetry === "both" ? (
                   <line
@@ -440,28 +531,77 @@ export function ChartGrid({
               </g>
             ) : null}
             {selectionBounds ? (
-              <g ref={selectionOverlay} pointerEvents="none">
-                {selectionOutline ? (
-                  <path
-                    className="chart-selection chart-element-selection"
-                    d={selectionOutline}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                ) : (
-                  <rect
-                    className="chart-selection"
-                    x={selectionBounds.column * aspect}
-                    y={selectionBounds.row}
-                    width={selectionBounds.columns * aspect}
-                    height={selectionBounds.rows}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                )}
+              <g transform={chartTransform}>
+                <g ref={selectionOverlay} pointerEvents="none">
+                  {selectionOutline ? (
+                    <path
+                      className="chart-selection chart-element-selection"
+                      d={selectionOutline}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ) : (
+                    <rect
+                      className="chart-selection"
+                      x={selectionBounds.column * aspect}
+                      y={selectionBounds.row}
+                      width={selectionBounds.columns * aspect}
+                      height={selectionBounds.rows}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </g>
+                {tool === "select" &&
+                  onSelectionResize &&
+                  !onCellPick &&
+                  !onYarnPick && (
+                    <>
+                      {resizePreview && (
+                        <rect
+                          className="chart-resize-preview"
+                          x={resizePreview.anchor.column * aspect}
+                          y={resizePreview.anchor.row}
+                          width={resizePreview.width * aspect}
+                          height={resizePreview.height}
+                          vectorEffect="non-scaling-stroke"
+                          pointerEvents="none"
+                        />
+                      )}
+                      {(["nw", "ne", "sw", "se"] as const).map((corner) => (
+                        <circle
+                          key={corner}
+                          data-resize-corner={corner}
+                          className="chart-resize-handle"
+                          cx={
+                            (selectionBounds.column +
+                              (corner.endsWith("w")
+                                ? 0.14
+                                : selectionBounds.columns - 0.14)) *
+                            aspect
+                          }
+                          cy={
+                            selectionBounds.row +
+                            (corner.startsWith("n")
+                              ? 0.14
+                              : selectionBounds.rows - 0.14)
+                          }
+                          r={Math.min(aspect, 1) * 0.17}
+                          vectorEffect="non-scaling-stroke"
+                          style={{
+                            cursor:
+                              corner === "nw" || corner === "se"
+                                ? "nwse-resize"
+                                : "nesw-resize",
+                          }}
+                        />
+                      ))}
+                    </>
+                  )}
               </g>
             ) : null}
             {moveTarget ? (
               <rect
                 className="chart-increase-target"
+                transform={chartTransform}
                 x={moveTarget.column * aspect}
                 y={moveTarget.row}
                 width={aspect}
@@ -472,12 +612,10 @@ export function ChartGrid({
             ) : null}
           </svg>
         </div>
-        {!readOnly && !onCellPick ? (
+        {!readOnly && !onCellPick && !hideToolHint ? (
           <p className="chart-hint">
             {tool === "select" && selectionMode === "element"
-              ? onElementBackgroundPick
-                ? "Click a background shade to leave it out of element selections."
-                : "Click a motif to select its connected stitches. Background stays unselected."
+              ? "Click a motif to select its connected stitches. Background stays unselected."
               : structureAction === "knit"
                 ? "Click and drag to remove stitch symbols, keeping yarn colours. With Fill, click a connected group of symbols to remove them."
                 : structureAction

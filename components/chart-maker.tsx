@@ -1,5 +1,6 @@
 "use client";
 import "@/app/yoke-designer/yoke.css";
+import "@/app/garment-studio/garment-editor.css";
 
 import Link from "next/link";
 import { MAX_PALETTE_COLOURS, nextPaletteColour } from "@/lib/palette-colours";
@@ -90,8 +91,29 @@ import { useCloudRecovery } from "@/components/use-cloud-recovery";
 import { FeedbackForm } from "@/components/feedback-form";
 import { useChartEditorShortcuts } from "@/components/use-chart-editor-shortcuts";
 import { ChartShortcutsDialog } from "@/components/chart-shortcuts-dialog";
+import { SelectionResizeDialog } from "@/components/selection-resize-dialog";
+import { useFloatingPlacement } from "@/components/use-floating-placement";
+import { GarmentSetupDialog } from "@/components/garment-setup-dialog";
+import { GarmentKnitPreview } from "@/components/garment-knit-preview";
+import { GarmentInstructions } from "@/components/garment-instructions";
+import { SockEditorSettings } from "@/components/sock-editor-settings";
+import { FloatWarningsPanel } from "@/components/float-warnings-panel";
+import { defaultFloatLimit } from "@/lib/float-warnings";
+import { DrawingOrientationButton } from "@/components/drawing-orientation-button";
+import {
+  compactSockChart,
+  garmentChartLayout,
+  sockChartPart,
+  sockPartRows,
+  sockYarnFields,
+  updateSockChartPart,
+  type GarmentKind,
+  type GarmentSettings,
+  type SockChartPart,
+} from "@/lib/garment-studio";
 
 type RepeatStyle = "normal" | "mirrored";
+const hatStudioAvailable = process.env.NODE_ENV === "development";
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -101,6 +123,7 @@ type ChartMakerProps = {
   accountsEnabled: boolean;
   feedbackFormId?: string;
   localTestChart?: ChartDocument;
+  initialGarment?: GarmentKind;
 };
 
 export function ChartMaker({
@@ -108,6 +131,7 @@ export function ChartMaker({
   accountsEnabled,
   feedbackFormId,
   localTestChart,
+  initialGarment,
 }: ChartMakerProps) {
   const [tabs, setTabs] = useState<ChartTab[]>([
     {
@@ -144,6 +168,14 @@ export function ChartMaker({
   }, [hasPendingYokeStitches]);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   const document = activeTab.document;
+  // Preserve imported hat documents without exposing the unfinished studio.
+  const garment =
+    document.garment?.kind === "hat" && !hatStudioAvailable
+      ? undefined
+      : garmentChartLayout(document);
+  const isSock = garment?.settings.kind === "sock";
+  const compactSock = compactSockChart(document);
+  const splitSock = sockPartRows(document) > 0;
   const {
     tool,
     setTool,
@@ -169,11 +201,6 @@ export function ChartMaker({
     setPasteError,
     pickingYarn,
     setPickingYarn,
-    pickingElementBackground,
-    setPickingElementBackground,
-    extraElementBackgroundColours,
-    setExtraElementBackgroundColours,
-    selectingElement,
     chooseDrawingTool,
     resetChartEditor,
   } = useChartEditorState();
@@ -184,6 +211,7 @@ export function ChartMaker({
     Record<string, ChartDocument>
   >(() => ({ [INITIAL_TAB_ID]: tabs[0].document }));
   const preview = activeTab.preview;
+  const upsideDown = preview.drawingUpsideDown ?? false;
   const previewDocument = previewDocuments[activeTabId] ?? document;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [knitModeOpen, setKnitModeOpen] = useState(false);
@@ -191,6 +219,30 @@ export function ChartMaker({
   const newChartMenuRef = useRef<HTMLDivElement>(null);
   const newChartButtonRef = useRef<HTMLButtonElement>(null);
   const [newYokeOpen, setNewYokeOpen] = useState(false);
+  const [newGarment, setNewGarment] = useState<GarmentKind | undefined>(
+    initialGarment === "hat" && !hatStudioAvailable
+      ? undefined
+      : initialGarment,
+  );
+  const [editingSockTab, setEditingSockTab] = useState<string | null>(null);
+  const [activeSockPart, setActiveSockPart] = useState<SockChartPart>("leg");
+  const sockChartView = preview.sockChartView ?? "both";
+  const showBothSockCharts = splitSock && sockChartView === "both";
+  const editPart = splitSock
+    ? sockChartView === "both"
+      ? activeSockPart
+      : sockChartView
+    : "leg";
+  const editDocument = sockChartPart(document, editPart);
+  const placement = useFloatingPlacement<{
+    base: ChartDocument;
+    part: SockChartPart;
+    result: ReturnType<typeof reduceSelectionEdit>;
+  }>();
+  const floating =
+    placement.value?.base === document && placement.value.part === editPart
+      ? placement.value.result
+      : null;
   const [tourFileOpen, setTourFileOpen] = useState(false);
   const [patternImporterOpen, setPatternImporterOpen] = useState(false);
   const [dimensionDraft, setDimensionDraft] = useSyncedDraft(
@@ -209,6 +261,7 @@ export function ChartMaker({
     },
   );
   const [resizeDialogOpen, setResizeDialogOpen] = useState(false);
+  const [selectionResizeOpen, setSelectionResizeOpen] = useState(false);
   const [closingTabId, setClosingTabId] = useState<string | null>(null);
   const [closingBusy, setClosingBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -298,6 +351,23 @@ export function ChartMaker({
     );
   }
 
+  function floatWarningsPanel() {
+    return (
+      <FloatWarningsPanel
+        key={activeTabId}
+        document={document}
+        enabled={preview.floatWarningsEnabled ?? true}
+        limit={preview.floatWarningLimit ?? defaultFloatLimit}
+        onEnabledChange={(floatWarningsEnabled) =>
+          updatePreviewSettings({ floatWarningsEnabled })
+        }
+        onLimitChange={(floatWarningLimit) =>
+          updatePreviewSettings({ floatWarningLimit })
+        }
+      />
+    );
+  }
+
   function clampActiveKnitProgress(width: number, height: number) {
     setTabs((current) =>
       current.map((tab) =>
@@ -376,6 +446,63 @@ export function ChartMaker({
     setDocument((current) => update(current));
   }
 
+  function changeGarmentSetting<K extends keyof GarmentSettings>(
+    field: K,
+    value: GarmentSettings[K],
+  ) {
+    if (!document.garment || document.garment[field] === value) return;
+    const update = (current: ChartDocument) =>
+      current.garment
+        ? { ...current, garment: { ...current.garment, [field]: value } }
+        : current;
+    commit(update);
+    if (field === "brimYarn") return;
+    setPreviewDocuments((current) => {
+      const preview = current[activeTabId] ?? document;
+      // Keep pending chart edits separate from the live garment controls.
+      const addedYarn =
+        typeof value === "string" &&
+        !preview.palette.some((p) => p.id === value)
+          ? document.palette.find((p) => p.id === value)
+          : undefined;
+      const next = update(preview);
+      return {
+        ...current,
+        [activeTabId]: addedYarn
+          ? { ...next, palette: [...next.palette, addedYarn] }
+          : next,
+      };
+    });
+  }
+
+  function applySockPlan(next: ChartDocument) {
+    commit(() => next);
+    setPreviewDocuments((current) => ({ ...current, [activeTabId]: next }));
+    if (
+      next.width !== document.width ||
+      next.height !== document.height ||
+      sockPartRows(next) !== sockPartRows(document)
+    ) {
+      clampActiveKnitProgress(next.width, next.height);
+      setSelection(null);
+    }
+  }
+
+  function activateSockPart(part: SockChartPart) {
+    setActiveSockPart(part);
+    if (part !== editPart) {
+      setSelection(null);
+      setPasteError("");
+    }
+  }
+
+  function changeSockChartView(
+    view: NonNullable<PreviewSettings["sockChartView"]>,
+  ) {
+    activateSockPart(view === "both" ? editPart : view);
+    updatePreviewSettings({ sockChartView: view });
+  }
+
   function recordDrawingEdit() {
     recordClubCopyEdited(activeTabId);
     recordUsage({
@@ -389,37 +516,104 @@ export function ChartMaker({
     recordDrawingEdit();
   }
 
-  function undo() {
-    if (!past.length) return;
-    const next = travelHistory(history, document, "undo");
+  function stepHistory(direction: "undo" | "redo") {
+    if (!(direction === "undo" ? past : future).length) return;
+    const next = travelHistory(history, document, direction);
+    const restored = restoreYokeHistoryDocument(document, next.document);
     setHistories((current) => ({ ...current, [activeTabId]: next.history }));
-    setDocument(restoreYokeHistoryDocument(document, next.document));
+    setDocument(restored);
+    const resized =
+      restored.width !== document.width ||
+      restored.height !== document.height ||
+      sockPartRows(restored) !== sockPartRows(document);
+    if (resized) {
+      setSelection(null);
+      clampActiveKnitProgress(restored.width, restored.height);
+    }
+
+    const before = document.garment;
+    const after = restored.garment;
+    if (before?.kind !== "sock" || after?.kind !== "sock") return;
+    const planChanged =
+      resized ||
+      restored.gaugeStitches !== document.gaugeStitches ||
+      restored.gaugeRows !== document.gaugeRows ||
+      restored.gaugeMeasure !== document.gaugeMeasure ||
+      restored.gaugeUnit !== document.gaugeUnit ||
+      before.repeats !== after.repeats ||
+      before.trimRounds !== after.trimRounds ||
+      before.cuffRib !== after.cuffRib ||
+      before.heel !== after.heel ||
+      before.footLength !== after.footLength ||
+      before.footColourwork !== after.footColourwork;
+    if (planChanged) {
+      // Sock plans are previewed immediately when applied; history should do
+      // the same so an obsolete heel, gauge, or chart split isn’t left visible.
+      setPreviewDocuments((current) => ({
+        ...current,
+        [activeTabId]: restored,
+      }));
+      return;
+    }
+    const changedYarns = sockYarnFields.filter(
+      (field) => before[field] !== after[field],
+    );
+    if (!changedYarns.length) return;
+    setPreviewDocuments((current) => {
+      const rendered = current[activeTabId] ?? document;
+      if (!rendered.garment) return current;
+      if (samePreviewFabric(rendered, document))
+        return { ...current, [activeTabId]: restored };
+      // Keep unrefreshed artwork pending when restoring a live section colour.
+      const settings = { ...rendered.garment };
+      const palette = [...rendered.palette];
+      for (const field of changedYarns) {
+        settings[field] = after[field];
+        const yarn = restored.palette.find(({ id }) => id === after[field]);
+        if (yarn && !palette.some(({ id }) => id === yarn.id))
+          palette.push(yarn);
+      }
+      return {
+        ...current,
+        [activeTabId]: { ...rendered, garment: settings, palette },
+      };
+    });
+  }
+
+  function undo() {
+    stepHistory("undo");
   }
 
   function redo() {
-    if (!future.length) return;
-    const next = travelHistory(history, document, "redo");
-    setHistories((current) => ({ ...current, [activeTabId]: next.history }));
-    setDocument(restoreYokeHistoryDocument(document, next.document));
+    stepHistory("redo");
   }
 
-  function paint(row: number, column: number, shouldFill: boolean) {
+  function paint(
+    row: number,
+    column: number,
+    shouldFill: boolean,
+    part = editPart,
+  ) {
+    const drawingDocument = sockChartPart(document, part);
+    const setDrawingDocument = (
+      update: (current: ChartDocument) => ChartDocument,
+    ) => setDocument((current) => updateSockChartPart(current, part, update));
     // Record intentional chart edits, without serializing all cells on every render.
     const colorId = tool === "eraser" ? document.palette[0].id : selectedColor;
     if (
       structureAction
-        ? (document.stitchActions?.[row]?.[column] ?? "knit") !==
+        ? (drawingDocument.stitchActions?.[row]?.[column] ?? "knit") !==
           structureAction
-        : document.cells[row]?.[column] !== colorId ||
-          document.stitchCellColors?.[row]?.[column]
+        : drawingDocument.cells[row]?.[column] !== colorId ||
+          drawingDocument.stitchCellColors?.[row]?.[column]
     )
       recordDrawingEdit();
     if (structureAction) {
-      setDocument((current) => {
+      setDrawingDocument((current) => {
         if (shouldFill) {
           return paintStitchCells(
             current,
-            stitchFillTargets(current, row, column),
+            stitchFillTargets(current, row, column, tool === "row-fill"),
             structureAction,
           );
         }
@@ -448,11 +642,11 @@ export function ChartMaker({
       });
       return;
     }
-    setDocument((current) => {
+    setDrawingDocument((current) => {
       if (shouldFill) {
         return paintYarnCells(
           current,
-          yarnFillTargets(current, row, column),
+          yarnFillTargets(current, row, column, tool === "row-fill"),
           colorId,
         );
       }
@@ -500,19 +694,22 @@ export function ChartMaker({
         : field === "rows"
           ? "gaugeRows"
           : "gaugeMeasure";
-    setDocument((current) => ({ ...current, [documentField]: next }));
+    if (next !== fallback)
+      commit((current) => ({ ...current, [documentField]: next }));
     setGaugeDraft((current) => ({ ...current, [field]: String(next) }));
   }
 
   function applySelectionEdit(action: SelectionEdit) {
-    const state = { document, selection };
+    const state = { document: editDocument, selection };
     const next = reduceSelectionEdit(state, action);
     if (next === state) return;
     commit((current) =>
-      current === document
-        ? next.document
-        : reduceSelectionEdit({ document: current, selection }, action)
-            .document,
+      updateSockChartPart(current, editPart, (section) =>
+        current === document
+          ? next.document
+          : reduceSelectionEdit({ document: section, selection }, action)
+              .document,
+      ),
     );
     setSelection(next.selection);
     recordDrawingEdit();
@@ -528,7 +725,7 @@ export function ChartMaker({
   }
 
   function copySelection() {
-    const copied = copyChartSelection(document, selection, activeTabId);
+    const copied = copyChartSelection(editDocument, selection, activeTabId);
     if (copied) setSelectionClipboard(copied);
     setPasteError("");
   }
@@ -542,12 +739,15 @@ export function ChartMaker({
     if (!selectionClipboard) return;
     try {
       const next = pasteChartSelection(
-        document,
+        editDocument,
         selection,
         activeTabId,
         selectionClipboard,
       );
-      if (next.document !== document) commitDrawing(() => next.document);
+      if (next.document !== editDocument)
+        commitDrawing((current) =>
+          updateSockChartPart(current, editPart, () => next.document),
+        );
       setSelection(next.selection);
       chooseDrawingTool("select");
       setPasteError("");
@@ -560,6 +760,60 @@ export function ChartMaker({
 
   function moveSelection(rows: number, columns: number) {
     applySelectionEdit({ type: "move", rows, columns });
+  }
+
+  function moveSelectionInView(rows: number, columns: number) {
+    if (!selection) return;
+    const direction = isSock && upsideDown ? -1 : 1;
+    const pending = placement.current();
+    const previous =
+      pending?.base === document && pending.part === editPart
+        ? pending.result.selection
+        : null;
+    const delta = (
+      start: number,
+      end: number,
+      nextStart: number,
+      nextEnd: number,
+    ) => Math.min(nextStart, nextEnd) - Math.min(start, end);
+    const result = reduceSelectionEdit(
+      { document: editDocument, selection },
+      {
+        type: "move",
+        rows:
+          rows * direction +
+          (previous
+            ? delta(
+                selection.startRow,
+                selection.endRow,
+                previous.startRow,
+                previous.endRow,
+              )
+            : 0),
+        columns:
+          columns * direction +
+          (previous
+            ? delta(
+                selection.startColumn,
+                selection.endColumn,
+                previous.startColumn,
+                previous.endColumn,
+              )
+            : 0),
+      },
+    );
+    if (result.document === editDocument) {
+      placement.cancel();
+      return;
+    }
+    placement.schedule({ base: document, part: editPart, result }, (next) => {
+      commitDrawing((current) =>
+        current === next.base
+          ? updateSockChartPart(current, next.part, () => next.result.document)
+          : current,
+      );
+      setSelection(next.result.selection);
+    });
   }
 
   function changeChartZoom(step: number) {
@@ -587,8 +841,8 @@ export function ChartMaker({
         setSelection({
           startRow: 0,
           startColumn: 0,
-          endRow: document.height - 1,
-          endColumn: document.width - 1,
+          endRow: editDocument.height - 1,
+          endColumn: editDocument.width - 1,
         });
         setPasteError("");
         return true;
@@ -612,10 +866,6 @@ export function ChartMaker({
       setPickingYarn(false);
       return true;
     }
-    if (key === "escape" && selectingElement && pickingElementBackground) {
-      setPickingElementBackground(false);
-      return true;
-    }
     if (key === "escape" && selection) {
       setSelection(null);
       setPasteError("");
@@ -636,6 +886,24 @@ export function ChartMaker({
       return true;
     }
     switch (key) {
+      case "r":
+        if (!isSock) return false;
+        chooseDrawingTool("row-fill");
+        setSelectionMenuOpen(false);
+        return true;
+      case "u":
+        if (!isSock) return false;
+        if (!event.repeat) toggleDrawingOrientation();
+        return true;
+      case "1":
+      case "2":
+      case "3":
+        if (!splitSock) return false;
+        if (!event.repeat)
+          changeSockChartView(
+            key === "1" ? "leg" : key === "2" ? "foot" : "both",
+          );
+        return true;
       case "d":
       case "f":
       case "e":
@@ -648,7 +916,6 @@ export function ChartMaker({
       case "i":
         if (!event.repeat) {
           setPickingYarn((active) => !active);
-          setPickingElementBackground(false);
           setSelectionMenuOpen(false);
         }
         return true;
@@ -671,24 +938,28 @@ export function ChartMaker({
         applySelectionEdit({ type: "erase-yarn" });
         return true;
       case "arrowup":
-        moveSelection(-distance, 0);
+        moveSelectionInView(-distance, 0);
         return true;
       case "arrowdown":
-        moveSelection(distance, 0);
+        moveSelectionInView(distance, 0);
         return true;
       case "arrowleft":
-        moveSelection(0, -distance);
+        moveSelectionInView(0, -distance);
         return true;
       case "arrowright":
-        moveSelection(0, distance);
+        moveSelectionInView(0, distance);
         return true;
       default:
         return false;
     }
   });
 
+  function toggleDrawingOrientation() {
+    updatePreviewSettings({ drawingUpsideDown: !upsideDown });
+  }
+
   function selectionRotationFits() {
-    return canRotateSelection(document, selection);
+    return canRotateSelection(editDocument, selection);
   }
 
   function transformSelection(transform: "horizontal" | "vertical" | "rotate") {
@@ -700,14 +971,16 @@ export function ChartMaker({
       transformSelection(direction);
       return;
     }
-    commitDrawing((current) => ({
-      ...current,
-      cells: flipGrid(current.cells, direction),
-      stitchCellColors: flipGrid(copyStitchCellColors(current), direction),
-      stitchActions: current.stitchActions
-        ? flipGrid(current.stitchActions, direction)
-        : undefined,
-    }));
+    commitDrawing((current) =>
+      updateSockChartPart(current, editPart, (section) => ({
+        ...section,
+        cells: flipGrid(section.cells, direction),
+        stitchCellColors: flipGrid(copyStitchCellColors(section), direction),
+        stitchActions: section.stitchActions
+          ? flipGrid(section.stitchActions, direction)
+          : undefined,
+      })),
+    );
     setSelection(null);
   }
 
@@ -716,7 +989,11 @@ export function ChartMaker({
       transformSelection("rotate");
       return;
     }
-    if (document.width > MAX_CHART_ROWS || document.height > MAX_CHART_STITCHES)
+    if (
+      isSock ||
+      document.width > MAX_CHART_ROWS ||
+      document.height > MAX_CHART_STITCHES
+    )
       return;
     commitDrawing((current) => ({
       ...current,
@@ -769,7 +1046,7 @@ export function ChartMaker({
     Number(dimensionDraft.height) <= MAX_CHART_ROWS;
 
   function applyResize(mode: "canvas" | "scale") {
-    if (!dimensionsValid || !dimensionsChanged) return;
+    if (isSock || !dimensionsValid || !dimensionsChanged) return;
     if (mode === "scale" && document.stitchActions) return;
     commitDrawing((current) => ({
       ...current,
@@ -901,16 +1178,18 @@ export function ChartMaker({
   }
 
   function clearChart() {
-    commitDrawing((current) => ({
-      ...current,
-      cells: current.cells.map((row) => row.map(() => current.palette[0].id)),
-    }));
+    commitDrawing((current) =>
+      updateSockChartPart(current, editPart, (section) => ({
+        ...section,
+        cells: section.cells.map((row) => row.map(() => section.palette[0].id)),
+      })),
+    );
   }
 
   function importImage(palette: ChartDocument["palette"], cells: string[][]) {
     const width = cells[0]?.length ?? document.width;
     const height = cells.length;
-    commitDrawing((current) => ({
+    const imported = (current: ChartDocument): ChartDocument => ({
       ...current,
       width,
       height,
@@ -925,7 +1204,15 @@ export function ChartMaker({
         repeatWidth: Math.min(current.guides.repeatWidth, width),
         repeatHeight: Math.min(current.guides.repeatHeight, height),
       },
-    }));
+    });
+    if (isSock) {
+      if (
+        !addDocumentTab(imported({ ...defaultDocument, name: "Image chart" }))
+      )
+        throw new Error("Close a chart tab before importing another chart.");
+      return;
+    }
+    commitDrawing(imported);
     clampActiveKnitProgress(width, height);
     resetChartEditor(palette);
   }
@@ -939,7 +1226,7 @@ export function ChartMaker({
   ) {
     const width = cells[0]?.length ?? document.width;
     const height = cells.length;
-    commitDrawing((current) => ({
+    const imported = (current: ChartDocument): ChartDocument => ({
       ...current,
       name: name?.trim() || current.name,
       width,
@@ -958,7 +1245,13 @@ export function ChartMaker({
         trimBackground: false,
       },
       guides: { ...current.guides, repeatWidth: width, repeatHeight: height },
-    }));
+    });
+    if (isSock) {
+      if (!addDocumentTab(imported(defaultDocument)))
+        throw new Error("Close a chart tab before importing another chart.");
+      return;
+    }
+    commitDrawing(imported);
     clampActiveKnitProgress(width, height);
     resetChartEditor(palette);
   }
@@ -976,6 +1269,7 @@ export function ChartMaker({
 
   function prepareTabView(nextDocument: ChartDocument) {
     resetChartEditor(nextDocument.palette);
+    setActiveSockPart("leg");
     setResizeDialogOpen(false);
   }
 
@@ -1323,10 +1617,14 @@ export function ChartMaker({
             {!document.yoke ? (
               <ImageImporter document={document} onImport={importImage} />
             ) : null}
-            <InstructionsView
-              document={document}
-              onSettingsChange={updateInstructionSettings}
-            />
+            {garment ? (
+              <GarmentInstructions chart={document} key={activeTabId} />
+            ) : (
+              <InstructionsView
+                document={document}
+                onSettingsChange={updateInstructionSettings}
+              />
+            )}
           </div>
           <ExportTools
             tabId={activeTabId}
@@ -1470,6 +1768,26 @@ export function ChartMaker({
                 >
                   Circular yoke
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewChartOpen(false);
+                    setNewGarment("sock");
+                  }}
+                >
+                  Sock studio
+                </button>
+                {hatStudioAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewChartOpen(false);
+                      setNewGarment("hat");
+                    }}
+                  >
+                    Hat studio
+                  </button>
+                )}
               </div>
             ) : null}
           </div>
@@ -1481,6 +1799,9 @@ export function ChartMaker({
           <>
             <YokeEditor
               key={activeTabId}
+              tabId={activeTabId}
+              clipboard={selectionClipboard}
+              onClipboardChange={setSelectionClipboard}
               keyboardEnabled={loaded && !knitModeOpen}
               stitchDraft={yokeStitchDrafts[activeTabId] ?? emptyStitchDraft}
               onStitchDraftChange={(next) =>
@@ -1498,6 +1819,9 @@ export function ChartMaker({
               tabsFull={tabs.length >= MAX_CHART_TABS}
               view={preview.yokeView ?? "chart"}
               onViewChange={(yokeView) => updatePreviewSettings({ yokeView })}
+              upsideDown={upsideDown}
+              onFlipView={toggleDrawingOrientation}
+              sidebarExtra={floatWarningsPanel()}
             >
               <YokeKnittedPreview
                 document={previewDocument}
@@ -1523,6 +1847,14 @@ export function ChartMaker({
                 renameColor={renameColor}
                 removeColor={removeColor}
               />
+              {isSock && (
+                <SockEditorSettings
+                  document={document}
+                  onPlan={() => setEditingSockTab(activeTabId)}
+                  onYarn={changeGarmentSetting}
+                />
+              )}
+              {isSock && floatWarningsPanel()}
               <StitchPalettePanel
                 document={document}
                 structureAction={structureAction}
@@ -1537,6 +1869,7 @@ export function ChartMaker({
                 resetStitchColor={resetStitchColor}
               />
               <ChartMeasurementsPanel
+                hideSizing={isSock}
                 document={document}
                 setDocument={setDocument}
                 dimensionDraft={dimensionDraft}
@@ -1544,13 +1877,25 @@ export function ChartMaker({
                 gaugeDraft={gaugeDraft}
                 setGaugeDraft={setGaugeDraft}
                 applyGaugeDraft={applyGaugeDraft}
+                changeGaugeUnit={(gaugeUnit) => {
+                  if (gaugeUnit !== document.gaugeUnit)
+                    commit((current) => ({ ...current, gaugeUnit }));
+                }}
                 setResizeDialogOpen={setResizeDialogOpen}
                 dimensionsValid={dimensionsValid}
                 dimensionsChanged={dimensionsChanged}
               />
             </aside>
 
-            <div className="chart-stack">
+            <div
+              className={
+                compactSock
+                  ? "chart-stack sock-chart-stack"
+                  : splitSock && document.width <= 24
+                    ? `chart-stack sock-chart-stack-split${document.width <= 12 ? " sock-chart-stack-tiny" : ""}`
+                    : "chart-stack"
+              }
+            >
               <section className="editor panel">
                 <div className="panel-heading editor-heading">
                   <h1 className="visually-hidden">Chart editor</h1>
@@ -1572,6 +1917,18 @@ export function ChartMaker({
                       >
                         Fill
                       </button>
+                      {isSock && (
+                        <button
+                          type="button"
+                          className={tool === "row-fill" ? "active" : ""}
+                          aria-pressed={tool === "row-fill"}
+                          aria-keyshortcuts="R"
+                          title="Fill the connected section of this row (R)"
+                          onClick={() => chooseDrawingTool("row-fill")}
+                        >
+                          Fill row section
+                        </button>
+                      )}
                       <button
                         className={
                           tool === "eraser" && !structureAction ? "active" : ""
@@ -1631,7 +1988,6 @@ export function ChartMaker({
                                   if (selectionMode !== mode)
                                     setSelection(null);
                                   setSelectionMode(mode);
-                                  setPickingElementBackground(false);
                                   setPasteError("");
                                   setSelectionMenuOpen(false);
                                   selectionMenuButtonRef.current?.focus();
@@ -1646,36 +2002,6 @@ export function ChartMaker({
                           </div>
                         ) : null}
                       </div>
-                      {selectingElement ? (
-                        <>
-                          <button
-                            type="button"
-                            aria-pressed={pickingElementBackground}
-                            onClick={() => {
-                              setPickingYarn(false);
-                              setPickingElementBackground(
-                                (picking) => !picking,
-                              );
-                            }}
-                          >
-                            {pickingElementBackground
-                              ? "Cancel pick"
-                              : "Pick background"}
-                          </button>
-                          {extraElementBackgroundColours.length ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setExtraElementBackgroundColours([]);
-                                setPickingElementBackground(false);
-                                setSelection(null);
-                              }}
-                            >
-                              Reset background
-                            </button>
-                          ) : null}
-                        </>
-                      ) : null}
                       {selection && !structureAction ? (
                         <button
                           className="selection-fill-button"
@@ -1703,6 +2029,15 @@ export function ChartMaker({
                       {selection ? (
                         <button onClick={cutSelection}>Cut</button>
                       ) : null}
+                      {selection && (
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => setSelectionResizeOpen(true)}
+                        >
+                          Resize selection
+                        </button>
+                      )}
                       {selectionClipboard ? (
                         <button
                           onClick={pasteSelection}
@@ -1718,25 +2053,29 @@ export function ChartMaker({
                         >
                           <button
                             aria-label="Move selection left"
-                            onClick={() => moveSelection(0, -1)}
+                            data-selection-nudge
+                            onClick={() => moveSelectionInView(0, -1)}
                           >
                             ←
                           </button>
                           <button
                             aria-label="Move selection up"
-                            onClick={() => moveSelection(-1, 0)}
+                            data-selection-nudge
+                            onClick={() => moveSelectionInView(-1, 0)}
                           >
                             ↑
                           </button>
                           <button
                             aria-label="Move selection down"
-                            onClick={() => moveSelection(1, 0)}
+                            data-selection-nudge
+                            onClick={() => moveSelectionInView(1, 0)}
                           >
                             ↓
                           </button>
                           <button
                             aria-label="Move selection right"
-                            onClick={() => moveSelection(0, 1)}
+                            data-selection-nudge
+                            onClick={() => moveSelectionInView(0, 1)}
                           >
                             →
                           </button>
@@ -1747,7 +2086,14 @@ export function ChartMaker({
                           Deselect
                         </button>
                       ) : null}
-                      <button onClick={clearChart}>Clear</button>
+                      <button
+                        onClick={clearChart}
+                        title={
+                          splitSock ? `Clear ${editPart} chart` : undefined
+                        }
+                      >
+                        Clear
+                      </button>
                     </div>
                     <span className="toolbar-divider" aria-hidden="true" />
                     <div
@@ -1797,7 +2143,8 @@ export function ChartMaker({
                         disabled={
                           selection
                             ? !selectionRotationFits()
-                            : document.width > MAX_CHART_ROWS ||
+                            : isSock ||
+                              document.width > MAX_CHART_ROWS ||
                               document.height > MAX_CHART_STITCHES
                         }
                         title={
@@ -1805,9 +2152,11 @@ export function ChartMaker({
                             ? selectionRotationFits()
                               ? "Rotate selection 90° clockwise"
                               : "The rotated selection would extend beyond the chart"
-                            : document.width > MAX_CHART_ROWS
-                              ? `Rotation would exceed ${MAX_CHART_ROWS} rows`
-                              : "Rotate chart 90° clockwise"
+                            : isSock
+                              ? "Change sock chart dimensions in the sock plan"
+                              : document.width > MAX_CHART_ROWS
+                                ? `Rotation would exceed ${MAX_CHART_ROWS} rows`
+                                : "Rotate chart 90° clockwise"
                         }
                       >
                         90°
@@ -1854,55 +2203,197 @@ export function ChartMaker({
                     {pasteError}
                   </p>
                 ) : null}
-                {selectingElement && pickingElementBackground ? (
-                  <p className="chart-hint" role="status">
-                    Click an unwanted background shade on the chart.
-                  </p>
-                ) : null}
                 {pickingYarn ? (
                   <p className="chart-hint" role="status">
                     Click a stitch to pick its yarn colour. Esc cancels.
                   </p>
                 ) : null}
-                <ChartGrid
-                  document={document}
-                  tool={tool}
-                  structureAction={structureAction}
-                  selectedColor={selectedColor}
-                  zoom={chartZoom}
-                  selection={selection}
-                  selectionMode={selectionMode}
-                  extraElementBackgroundColours={extraElementBackgroundColours}
-                  onYarnPick={
-                    pickingYarn
-                      ? (id) => {
-                          setSelectedColor(id);
-                          setStructureAction(null);
-                          setStitchPickerOpen(false);
-                          setPickingYarn(false);
-                        }
+                {garment && !isSock && (
+                  <div className="garment-chart-note">
+                    <span>
+                      Hat · {garment.stitches} stitches around ·{" "}
+                      {garment.settings.repeats === 1
+                        ? "Full circumference"
+                        : `${garment.settings.repeats} repeats around`}
+                    </span>
+                    {garment.brimRows > 0 && (
+                      <span>
+                        Rounds 1–{garment.brimRows}: brim exterior · rounds{" "}
+                        {garment.brimRows + 1}–{document.height}: hat body
+                      </span>
+                    )}
+                    <div className="garment-yarn-controls">
+                      {garment.settings.brim !== "none" && (
+                        <label>
+                          Brim yarn{" "}
+                          <select
+                            value={
+                              document.palette.some(
+                                (p) => p.id === garment.settings.brimYarn,
+                              )
+                                ? garment.settings.brimYarn
+                                : document.palette[0].id
+                            }
+                            onChange={(e) =>
+                              changeGarmentSetting("brimYarn", e.target.value)
+                            }
+                          >
+                            {document.palette.map(({ id, name, hex }) => (
+                              <option key={id} value={id}>
+                                {name ?? hex}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {isSock && (
+                  <div className="sock-chart-view-bar">
+                    {splitSock ? (
+                      <>
+                        <span>Chart view</span>
+                        <div
+                          className="tool-group"
+                          role="group"
+                          aria-label="Sock chart view"
+                        >
+                          {(["leg", "foot", "both"] as const).map(
+                            (view, index) => (
+                              <button
+                                key={view}
+                                type="button"
+                                className={
+                                  sockChartView === view ? "active" : ""
+                                }
+                                aria-pressed={sockChartView === view}
+                                aria-keyshortcuts={String(index + 1)}
+                                onClick={() => changeSockChartView(view)}
+                              >
+                                {view === "leg"
+                                  ? "Leg"
+                                  : view === "foot"
+                                    ? "Foot"
+                                    : "Both"}
+                              </button>
+                            ),
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <span>Chart view</span>
+                    )}
+                    <DrawingOrientationButton
+                      upsideDown={upsideDown}
+                      shortcut="U"
+                      onToggle={toggleDrawingOrientation}
+                    />
+                  </div>
+                )}
+                <div
+                  className={
+                    splitSock
+                      ? `sock-chart-pair${showBothSockCharts ? "" : " is-single"}`
                       : undefined
                   }
-                  onElementBackgroundPick={
-                    selectingElement && pickingElementBackground
-                      ? (hex) => {
-                          setExtraElementBackgroundColours((colours) =>
-                            colours.includes(hex) ? colours : [...colours, hex],
-                          );
-                          setPickingElementBackground(false);
-                          setSelection(null);
-                          setPasteError("");
+                >
+                  {(showBothSockCharts
+                    ? (["leg", "foot"] as const)
+                    : [editPart]
+                  ).map((part) => (
+                    <div
+                      key={part}
+                      className={splitSock ? "sock-chart-part" : undefined}
+                    >
+                      {showBothSockCharts && (
+                        <button
+                          type="button"
+                          className="sock-chart-part-heading text-button"
+                          aria-pressed={part === editPart}
+                          onClick={() => activateSockPart(part)}
+                        >
+                          {part === "leg" ? "Leg chart" : "Foot chart"}
+                        </button>
+                      )}
+                      <div
+                        className={
+                          splitSock ? "sock-chart-part-grid" : undefined
                         }
-                      : undefined
-                  }
-                  onSelectionMove={moveSelection}
-                  onSelectionChange={(next) => {
-                    setSelection(next);
-                    setPasteError("");
-                  }}
-                  onStrokeStart={rememberCurrent}
-                  onPaint={paint}
-                />
+                        onPointerDownCapture={
+                          splitSock ? () => activateSockPart(part) : undefined
+                        }
+                      >
+                        <ChartGrid
+                          upsideDown={isSock && upsideDown}
+                          hideToolHint={isSock}
+                          document={
+                            part === editPart && floating
+                              ? floating.document
+                              : sockChartPart(document, part)
+                          }
+                          chartLabel={
+                            splitSock
+                              ? part === "leg"
+                                ? "Leg chart"
+                                : "Foot chart"
+                              : undefined
+                          }
+                          fitHeight={compactSock || splitSock}
+                          fitHeightRows={
+                            showBothSockCharts
+                              ? Math.max(
+                                  garment?.bodyRows ?? 0,
+                                  sockPartRows(document),
+                                )
+                              : undefined
+                          }
+                          tool={tool}
+                          structureAction={structureAction}
+                          selectedColor={selectedColor}
+                          zoom={chartZoom}
+                          selection={
+                            part === editPart
+                              ? (floating?.selection ?? selection)
+                              : null
+                          }
+                          selectionMode={selectionMode}
+                          onYarnPick={
+                            pickingYarn
+                              ? (id) => {
+                                  setSelectedColor(id);
+                                  setStructureAction(null);
+                                  setStitchPickerOpen(false);
+                                  setPickingYarn(false);
+                                }
+                              : undefined
+                          }
+                          onSelectionMove={moveSelection}
+                          onSelectionResize={(size) => {
+                            try {
+                              applySelectionEdit({ type: "resize", ...size });
+                              setPasteError("");
+                            } catch (error) {
+                              setPasteError(
+                                error instanceof Error
+                                  ? error.message
+                                  : "Could not resize the selection.",
+                              );
+                            }
+                          }}
+                          onSelectionChange={(next) => {
+                            setSelection(next);
+                            setPasteError("");
+                          }}
+                          onStrokeStart={rememberCurrent}
+                          onPaint={(row, column, fill) =>
+                            paint(row, column, fill, part)
+                          }
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </section>
 
               <details
@@ -1919,89 +2410,99 @@ export function ChartMaker({
                     Show / hide <span aria-hidden="true">⌄</span>
                   </span>
                 </summary>
-                <div className="preview-content">
-                  <div className="repeat-controls preview-toolbar">
-                    <div
-                      className="preview-repeat-options"
-                      role="group"
-                      aria-label="Repeats"
-                    >
-                      <span>Repeats</span>
-                      <label className="repeat-style">
-                        Style
-                        <select
-                          value={preview.repeatStyle}
-                          onChange={(event) =>
-                            updatePreviewSettings({
-                              repeatStyle: event.target.value as RepeatStyle,
-                            })
-                          }
-                        >
-                          <option value="normal">Normal</option>
-                          <option value="mirrored">Mirrored</option>
-                        </select>
-                      </label>
-                      <label>
-                        Across
-                        <select
-                          value={preview.repeatX}
-                          onChange={(event) =>
-                            updatePreviewSettings({
-                              repeatX: Number(event.target.value),
-                            })
-                          }
-                        >
-                          <option>1</option>
-                          <option>2</option>
-                          <option>3</option>
-                        </select>
-                      </label>
-                      <label>
-                        Down
-                        <select
-                          value={preview.repeatY}
-                          onChange={(event) =>
-                            updatePreviewSettings({
-                              repeatY: Number(event.target.value),
-                            })
-                          }
-                        >
-                          <option>1</option>
-                          <option>2</option>
-                          <option>3</option>
-                        </select>
-                      </label>
-                    </div>
-                    <div className="preview-toolbar-actions">
-                      <button
-                        className="primary-button refresh-preview-button"
-                        onClick={refreshPreview}
-                      >
-                        Refresh preview
-                      </button>
-                      <SharePreview
-                        key={activeTabId}
-                        canvasRef={previewCanvasRef}
-                        name={document.name}
-                        view="swatch"
-                        stale={previewOutdated}
-                      />
-                    </div>
-                  </div>
-                  {previewOutdated ? (
-                    <p className="preview-stale-note" role="status">
-                      Preview needs a refresh.
-                    </p>
-                  ) : null}
-                  <ConnectedKnitPreview
-                    document={previewDocument}
-                    repeatX={preview.renderedRepeatX}
-                    repeatY={preview.renderedRepeatY}
-                    repeatStyle={preview.renderedRepeatStyle}
+                {garment ? (
+                  <GarmentKnitPreview
+                    key={activeTabId}
+                    chart={previewDocument}
                     canvasRef={previewCanvasRef}
-                    showDiagnostics={false}
+                    stale={previewOutdated}
+                    onRefresh={refreshPreview}
                   />
-                </div>
+                ) : (
+                  <div className="preview-content">
+                    <div className="repeat-controls preview-toolbar">
+                      <div
+                        className="preview-repeat-options"
+                        role="group"
+                        aria-label="Repeats"
+                      >
+                        <span>Repeats</span>
+                        <label className="repeat-style">
+                          Style
+                          <select
+                            value={preview.repeatStyle}
+                            onChange={(event) =>
+                              updatePreviewSettings({
+                                repeatStyle: event.target.value as RepeatStyle,
+                              })
+                            }
+                          >
+                            <option value="normal">Normal</option>
+                            <option value="mirrored">Mirrored</option>
+                          </select>
+                        </label>
+                        <label>
+                          Across
+                          <select
+                            value={preview.repeatX}
+                            onChange={(event) =>
+                              updatePreviewSettings({
+                                repeatX: Number(event.target.value),
+                              })
+                            }
+                          >
+                            <option>1</option>
+                            <option>2</option>
+                            <option>3</option>
+                          </select>
+                        </label>
+                        <label>
+                          Down
+                          <select
+                            value={preview.repeatY}
+                            onChange={(event) =>
+                              updatePreviewSettings({
+                                repeatY: Number(event.target.value),
+                              })
+                            }
+                          >
+                            <option>1</option>
+                            <option>2</option>
+                            <option>3</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="preview-toolbar-actions">
+                        <button
+                          className="primary-button refresh-preview-button"
+                          onClick={refreshPreview}
+                        >
+                          Refresh preview
+                        </button>
+                        <SharePreview
+                          key={activeTabId}
+                          canvasRef={previewCanvasRef}
+                          name={document.name}
+                          view="swatch"
+                          stale={previewOutdated}
+                        />
+                      </div>
+                    </div>
+                    {previewOutdated ? (
+                      <p className="preview-stale-note" role="status">
+                        Preview needs a refresh.
+                      </p>
+                    ) : null}
+                    <ConnectedKnitPreview
+                      document={previewDocument}
+                      repeatX={preview.renderedRepeatX}
+                      repeatY={preview.renderedRepeatY}
+                      repeatStyle={preview.renderedRepeatStyle}
+                      canvasRef={previewCanvasRef}
+                      showDiagnostics={false}
+                    />
+                  </div>
+                )}
               </details>
             </div>
           </>
@@ -2015,6 +2516,25 @@ export function ChartMaker({
           onCommit={(next) => addDocumentTab(next)}
         />
       ) : null}
+
+      {newGarment && (
+        <GarmentSetupDialog
+          key={newGarment}
+          kind={newGarment}
+          onClose={() => setNewGarment(undefined)}
+          onCreate={addDocumentTab}
+        />
+      )}
+      {isSock && editingSockTab === activeTabId && (
+        <GarmentSetupDialog
+          key={editingSockTab}
+          kind="sock"
+          existing={document}
+          onClose={() => setEditingSockTab(null)}
+          onCreate={addDocumentTab}
+          onApply={applySockPlan}
+        />
+      )}
 
       {!knitModeOpen ? (
         <footer className="support-footer">
@@ -2034,6 +2554,17 @@ export function ChartMaker({
         </footer>
       ) : null}
 
+      {selectionResizeOpen && selection && (
+        <SelectionResizeDialog
+          selection={selection}
+          maxWidth={editDocument.width}
+          maxHeight={editDocument.height}
+          onResize={(width, height) =>
+            applySelectionEdit({ type: "resize", width, height })
+          }
+          onClose={() => setSelectionResizeOpen(false)}
+        />
+      )}
       {resizeDialogOpen ? (
         <div className="modal-backdrop" role="presentation">
           <section
@@ -2104,7 +2635,15 @@ export function ChartMaker({
 
       {shortcutsOpen ? (
         <ChartShortcutsDialog
-          mode={knitModeOpen ? "knit" : document.yoke ? "yoke" : "chart"}
+          mode={
+            knitModeOpen
+              ? "knit"
+              : document.yoke
+                ? "yoke"
+                : isSock
+                  ? "sock"
+                  : "chart"
+          }
           onClose={() => setShortcutsOpen(false)}
         />
       ) : null}

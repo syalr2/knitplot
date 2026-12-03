@@ -111,7 +111,13 @@ export function YokeGaugePanel({
           className="secondary-button yoke-update-gauge"
           onClick={() => {
             try {
-              onChange(yokeDocument(read().result, document.name));
+              const { gauge, result } = read();
+              if (
+                gauge.gaugeStitches !== m.gaugeStitches ||
+                gauge.gaugeRows !== m.gaugeRows ||
+                gauge.gaugeMeasure !== m.gaugeMeasure
+              )
+                onChange(yokeDocument(result, document.name));
               setError("");
             } catch (error) {
               setError(

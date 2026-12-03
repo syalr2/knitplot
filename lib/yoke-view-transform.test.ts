@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   presentYokePoint,
+  rotateViewPoint,
   unpresentYokePoint,
   fitYokeZoom,
 } from "./yoke-view-transform";
@@ -49,29 +50,47 @@ test("rotated, cropped and zoomed points still identify the same stitch", () => 
     v = yokeCanvasViewport(counts, 12, "repeat", 1.4);
   for (const r of [0, 58, 117])
     for (const sideways of [false, true])
-      for (const zoom of [0.05, 1, 4]) {
-        const c = 2,
-          angle = g.startAngle + ((c + 0.5) / g.shownCounts[r]) * g.arc;
-        const radius = g.inner + (r + 0.5) * g.radialHeight;
-        const p = presentYokePoint(
-          {
-            x: g.cx + Math.cos(angle) * radius - v.x,
-            y: g.cy + Math.sin(angle) * radius - v.y,
-          },
-          v.width,
-          sideways,
-        );
-        const screen = { x: p.x * v.scale * zoom, y: p.y * v.scale * zoom };
-        const actual = unpresentYokePoint(
-          { x: screen.x / (v.scale * zoom), y: screen.y / (v.scale * zoom) },
-          v.width,
-          sideways,
-        );
-        assert.deepEqual(
-          yokeCellAt(counts, 12, "repeat", 1.4, v.x + actual.x, v.y + actual.y),
-          { row: r, column: c },
-        );
-      }
+      for (const upsideDown of [false, true])
+        for (const zoom of [0.05, 1, 4]) {
+          const c = 2,
+            angle = g.startAngle + ((c + 0.5) / g.shownCounts[r]) * g.arc;
+          const radius = g.inner + (r + 0.5) * g.radialHeight;
+          const p = presentYokePoint(
+            {
+              x: g.cx + Math.cos(angle) * radius - v.x,
+              y: g.cy + Math.sin(angle) * radius - v.y,
+            },
+            v.width,
+            sideways,
+          );
+          const width = sideways ? v.height : v.width;
+          const height = sideways ? v.width : v.height;
+          const rotated = upsideDown ? rotateViewPoint(p, width, height) : p;
+          const screen = {
+            x: rotated.x * v.scale * zoom,
+            y: rotated.y * v.scale * zoom,
+          };
+          const logical = {
+            x: screen.x / (v.scale * zoom),
+            y: screen.y / (v.scale * zoom),
+          };
+          const actual = unpresentYokePoint(
+            upsideDown ? rotateViewPoint(logical, width, height) : logical,
+            v.width,
+            sideways,
+          );
+          assert.deepEqual(
+            yokeCellAt(
+              counts,
+              12,
+              "repeat",
+              1.4,
+              v.x + actual.x,
+              v.y + actual.y,
+            ),
+            { row: r, column: c },
+          );
+        }
 });
 test("fit zoom fits both orientations, accepts small overviews and remains bounded", () => {
   for (const [width, height] of [

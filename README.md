@@ -6,7 +6,7 @@ The core app is free to use and does not need an account. Optional accounts add 
 
 ## Use KnitPlot online
 
-Open the chart maker at [knitplot.art](https://knitplot.art), then choose **+ New chart → Blank chart** or **Circular yoke**. Your workspace saves in that browser. To back it up or move it to another device, download an editable `.knitplot` file from **File** or sign in to save it to **My Charts**.
+Open the chart maker at [knitplot.art](https://knitplot.art), then choose **+ New chart → Blank chart**, **Circular yoke**, or **Sock studio**. Your workspace saves in that browser. To back it up or move it to another device, download an editable `.knitplot` file from **File** or sign in to save it to **My Charts**.
 
 ## What it can do
 

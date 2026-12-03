@@ -771,11 +771,19 @@ export function ImageImporter({ document, onImport }: Props) {
 
   function createChart() {
     if (!refined) return;
-    onImport(
-      refined.palette.map((color) => ({ ...color })),
-      refined.cells.map((row) => [...row]),
-    );
-    releaseImage();
+    try {
+      onImport(
+        refined.palette.map((color) => ({ ...color })),
+        refined.cells.map((row) => [...row]),
+      );
+      releaseImage();
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "The chart could not be imported.",
+      );
+    }
   }
 
   function lockColour(hex: string) {

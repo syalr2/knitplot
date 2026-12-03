@@ -1,6 +1,7 @@
 "use client";
 import { useId, useRef, useState } from "react";
 import type { YokeTools } from "./use-yoke-tools";
+import { SelectionResizeDialog } from "./selection-resize-dialog";
 const zoomLevels = [1, 5, 10, 15, 25, 50, 75, 100, 150, 200, 300, 400];
 
 export function YokeDrawingTools({
@@ -20,6 +21,7 @@ export function YokeDrawingTools({
   selectionMode,
   onSelectionMode,
   onToolChange,
+  onMoveSelection,
 }: {
   tools: YokeTools;
   color: number;
@@ -37,9 +39,11 @@ export function YokeDrawingTools({
   selectionMode: "area" | "element";
   onSelectionMode: (mode: "area" | "element") => void;
   onToolChange: (tool: YokeTools["tool"]) => void;
+  onMoveSelection: (rows: number, columns: number) => void;
 }) {
   const { selection } = tools;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [resizeOpen, setResizeOpen] = useState(false);
   const menuId = useId();
   const selectButton = useRef<HTMLButtonElement>(null);
   return (
@@ -245,6 +249,14 @@ export function YokeDrawingTools({
         <button disabled={!selection} onClick={tools.cut}>
           Cut
         </button>
+        <button
+          type="button"
+          disabled={!selection}
+          aria-haspopup="dialog"
+          onClick={() => setResizeOpen(true)}
+        >
+          Resize selection
+        </button>
         <button disabled={!tools.clipboard} onClick={tools.paste}>
           Paste
         </button>
@@ -261,7 +273,8 @@ export function YokeDrawingTools({
               key={label}
               disabled={!selection}
               aria-label={`Move selection ${label}`}
-              onClick={() => tools.moveSelection(rows, columns)}
+              data-selection-nudge
+              onClick={() => onMoveSelection(rows, columns)}
             >
               {icon}
             </button>
@@ -271,6 +284,15 @@ export function YokeDrawingTools({
           Deselect
         </button>
       </div>
+      {resizeOpen && selection && (
+        <SelectionResizeDialog
+          selection={selection}
+          maxWidth={tools.drawing.document.width}
+          maxHeight={tools.drawing.document.height}
+          onResize={tools.resizeSelection}
+          onClose={() => setResizeOpen(false)}
+        />
+      )}
     </div>
   );
 }

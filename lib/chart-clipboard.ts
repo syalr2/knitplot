@@ -10,6 +10,7 @@ export type ChartClipboard = {
   sourceTabId: string;
   block: SelectionBlock;
   palette: ChartDocument["palette"];
+  yarnOnly?: boolean;
 };
 
 export function copyChartSelection(
@@ -21,12 +22,33 @@ export function copyChartSelection(
   return block && { block, sourceTabId, palette: document.palette };
 }
 
-/** Paste at the destination selection (or top left), preserving the stitch grid. */
-export function pasteChartSelection(
+/** Shaped charts copy only the yarn, with no-stitch cells transparent. */
+export function yarnOnlyClipboard(clipboard: ChartClipboard): ChartClipboard {
+  const { block } = clipboard;
+  const hasGaps = block.stitchActions.some((row) => row.includes("no-stitch"));
+  return {
+    ...clipboard,
+    yarnOnly: true,
+    block: hasGaps
+      ? {
+          ...block,
+          mask: block.stitchActions.map((row, r) =>
+            row.map(
+              (action, c) =>
+                action !== "no-stitch" && (block.mask?.[r]?.[c] ?? true),
+            ),
+          ),
+        }
+      : block,
+  };
+}
+
+export function prepareChartPaste(
   document: ChartDocument,
   selection: CellSelection | null,
   tabId: string,
   clipboard: ChartClipboard,
+  nextYarnId?: (index: number) => string,
 ) {
   const { block } = clipboard;
   const crossChart = tabId !== clipboard.sourceTabId;
@@ -73,11 +95,27 @@ export function pasteChartSelection(
         );
       let index = palette.length;
       while (palette.some((entry) => entry.id === `paste-${index}`)) index++;
-      const nextId = `paste-${index}`;
+      const nextId = nextYarnId?.(palette.length) ?? `paste-${index}`;
       palette.push({ ...source, id: nextId });
       ids.set(id, nextId);
       return nextId;
     }),
+  );
+  return { palette, block: { ...block, cells } };
+}
+
+/** Paste at the destination selection (or top left), preserving the stitch grid. */
+export function pasteChartSelection(
+  document: ChartDocument,
+  selection: CellSelection | null,
+  tabId: string,
+  clipboard: ChartClipboard,
+) {
+  const { palette, block } = prepareChartPaste(
+    document,
+    selection,
+    tabId,
+    clipboard,
   );
   return reduceSelectionEdit(
     {
@@ -87,6 +125,6 @@ export function pasteChartSelection(
           : { ...document, palette },
       selection,
     },
-    { type: "paste", block: { ...block, cells } },
+    { type: "paste", block, yarnOnly: clipboard.yarnOnly },
   );
 }

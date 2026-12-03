@@ -4,6 +4,8 @@ import {
   cloneDocument,
   createStitchActions,
   defaultDocument,
+  stitchFillTargets,
+  yarnFillTargets,
   type ChartDocument,
   type CellSelection,
 } from "./chart";
@@ -13,7 +15,48 @@ import {
   canRotateSelection,
 } from "./chart-selection";
 import { selectChartElement } from "./chart-element-selection";
-import { copyChartSelection, pasteChartSelection } from "./chart-clipboard";
+import {
+  copyChartSelection,
+  pasteChartSelection,
+  yarnOnlyClipboard,
+} from "./chart-clipboard";
+
+test("yoke clipboard keeps gaps transparent and leaves the destination stitch symbols alone", () => {
+  const source = cloneDocument(defaultDocument);
+  source.cells[0][0] = source.palette[1].id;
+  source.stitchActions = createStitchActions(source.width, source.height);
+  source.stitchActions[0][0] = "m1l";
+  source.stitchActions[0][1] = "no-stitch";
+  const area = { startRow: 0, endRow: 0, startColumn: 0, endColumn: 1 };
+  const clip = yarnOnlyClipboard(copyChartSelection(source, area, "yoke")!);
+  const target = cloneDocument(defaultDocument);
+  target.cells[0][1] = target.palette[1].id;
+  target.stitchActions = createStitchActions(target.width, target.height);
+  target.stitchActions[0][0] = "purl";
+  const result = pasteChartSelection(target, null, "sock", clip);
+  assert.deepEqual(result.document.cells[0].slice(0, 2), [
+    target.palette[1].id,
+    target.palette[1].id,
+  ]);
+  assert.deepEqual(result.document.stitchActions, target.stitchActions);
+  assert.deepEqual(result.selection?.mask, [[true, false]]);
+});
+
+test("row section fill stops at other yarns or gaps and never spreads above or below", () => {
+  const doc = cloneDocument(defaultDocument);
+  const [main, contrast] = doc.palette;
+  doc.cells[2][2] = contrast.id;
+  doc.stitchActions = createStitchActions(doc.width, doc.height);
+  doc.stitchActions[2][5] = "no-stitch";
+  const expected = [
+    [2, 3],
+    [2, 4],
+  ];
+  assert.deepEqual(yarnFillTargets(doc, 2, 3, true), expected);
+  assert.deepEqual(stitchFillTargets(doc, 2, 3, true), expected);
+  assert.ok(yarnFillTargets(doc, 2, 3).some(([r, c]) => r === 1 && c === 3));
+  assert.equal(doc.cells[2][4], main.id);
+});
 
 function fixture(): ChartDocument {
   const doc = cloneDocument(defaultDocument);
@@ -196,38 +239,40 @@ test("a painted backdrop is excluded even in interior gaps and restored when mov
   );
 });
 
-test("a sampled red shade is transparent without removing other reds or altering the source", () => {
-  const source = cloneDocument(defaultDocument);
-  source.palette.push({ id: "red-gap", hex: "#9d2028" });
-  const [background, ink, accent] = source.palette.map(({ id }) => id);
-  source.cells = source.cells.map((row) => row.map(() => accent));
-  source.cells[1][1] = ink;
-  source.cells[1][2] = background;
-  source.cells[2][1] = ink;
-  source.cells[2][2] = "red-gap";
-  source.stitchActions = createStitchActions(source.width, source.height);
-  source.stitchActions[2][3] = "purl";
-  source.cells[2][3] = ink;
-  source.stitchCellColors = source.cells.map((row) =>
-    row.map(() => null as string | null),
+test("resizing a motif keeps its gaps transparent and leaves stitch symbols in place", () => {
+  const document = cloneDocument(defaultDocument);
+  const [background, ink, accent] = document.palette;
+  document.cells[0][0] = ink.id;
+  document.cells[0][1] = ink.id;
+  document.cells[1][0] = ink.id;
+  document.cells[3][3] = accent.id;
+  document.stitchActions = createStitchActions(document.width, document.height);
+  document.stitchActions[0][0] = "m1l";
+  document.stitchActions[3][0] = "purl";
+  const selection = selectChartElement(document, 0, 0);
+  const result = reduceSelectionEdit(
+    { document, selection },
+    { type: "resize", width: 4, height: 4 },
   );
-  source.stitchCellColors[2][3] = "#9d2028";
-  assert.equal(selectChartElement(source, 1, 1)!.endColumn, 3);
-  const selection = selectChartElement(source, 1, 1, ["#9D2028"])!;
-  assert.deepEqual(selection.mask, [
-    [true, true],
-    [true, false],
+  assert.deepEqual(result.document.cells[3].slice(0, 4), [
+    ink.id,
+    ink.id,
+    background.id,
+    accent.id,
   ]);
-  const destination = cloneDocument(defaultDocument);
-  const pasted = pasteChartSelection(
-    destination,
-    null,
-    "target",
-    copyChartSelection(source, selection, "source")!,
+  assert.deepEqual(result.selection?.mask?.[3], [true, true, false, false]);
+  assert.deepEqual(result.document.stitchActions, document.stitchActions);
+  assert.equal(result.document.width, document.width);
+  assert.equal(result.document.height, document.height);
+  document.stitchActions[3][0] = "no-stitch";
+  assert.throws(
+    () =>
+      reduceSelectionEdit(
+        { document, selection },
+        { type: "resize", width: 4, height: 4 },
+      ),
+    /no-stitch/,
   );
-  assert.equal(pasted.document.cells[1][1], destination.palette[0].id);
-  assert.ok(!pasted.document.palette.some(({ hex }) => hex === "#9d2028"));
-  assert.equal(source.cells[2][2], "red-gap");
 });
 function frozenState(selection: CellSelection | null = square) {
   const state = { document: fixture(), selection };

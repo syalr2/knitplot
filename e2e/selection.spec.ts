@@ -193,34 +193,37 @@ test("Element copies a motif into another chart without covering its background 
   expect((await target()).cells[2][2]).toBe(doc.palette[1].id);
 });
 
-test("Pick background excludes a sampled shade when copying an element", async ({
+test("elements exclude the background automatically and can be resized", async ({
   page,
 }) => {
   const cells = page.locator(".chart-svg > g:first-child > rect");
-  await page.getByRole("button", { name: "Add colour" }).click();
-  const extraHex = await page.getByLabel("Change colour 4").inputValue();
-  await cells.nth(19).click();
   await page.getByRole("button", { name: "Select", exact: true }).click();
   await page.getByRole("button", { name: "Element", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Pick background", exact: true })
-    .click();
-  await cells.nth(19).click();
   await expect(
-    page.getByRole("button", { name: "Reset background", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Pick background", exact: true }),
+  ).toHaveCount(0);
+  await cells.nth(2).click();
+  await expect(page.locator(".chart-selection")).toHaveCount(0);
   await cells.nth(0).click();
-  await page.getByRole("button", { name: "Copy", exact: true }).click();
-  await page.getByRole("button", { name: "+ New chart", exact: true }).click();
-  await page.getByRole("button", { name: "Blank chart", exact: true }).click();
-  await page.getByRole("button", { name: "Paste", exact: true }).click();
-  await expect(cells.nth(1)).toHaveAttribute("fill", doc.palette[2].hex);
-  await expect(cells.nth(19)).toHaveAttribute("fill", doc.palette[0].hex);
-  await expect(page.getByLabel("Change colour 4")).toHaveCount(0);
-  const source = await saved(page);
-  expect(source.palette.find(({ id }) => id === source.cells[1][1])?.hex).toBe(
-    extraHex,
-  );
+  await page
+    .getByRole("button", { name: "Resize selection", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Resize selection" });
+  await dialog.getByLabel("Width (stitches)").fill("4");
+  await dialog.getByLabel("Height (rows)").fill("4");
+  await dialog.getByRole("button", { name: "Resize", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(async () => (await saved(page)).cells[3].slice(0, 4))
+    .toEqual([
+      doc.palette[2].id,
+      doc.palette[2].id,
+      doc.palette[0].id,
+      doc.palette[0].id,
+    ]);
+  expect((await saved(page)).stitchActions).toEqual(doc.stitchActions);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await saved(page)).cells).toEqual(doc.cells);
 });
 
 test("selection move, cut, paste and history preserve all stitch layers", async ({

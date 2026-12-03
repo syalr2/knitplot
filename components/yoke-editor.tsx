@@ -1,6 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import type { ChartDocument } from "@/lib/chart";
+import type { ChartClipboard } from "@/lib/chart-clipboard";
 import { calculateYokeTargets, type YokeMeasurements } from "@/lib/yoke-plan";
 import { type YokeProject } from "@/lib/yoke-project";
 import { yokeDocument } from "@/lib/yoke-document";
@@ -8,6 +9,8 @@ import type { YokeView } from "@/lib/yoke-layout";
 import { ColourPalettePanel } from "./colour-palette-panel";
 import { YokeCanvas } from "./yoke-canvas";
 import { YokeStandardChart } from "./yoke-standard-chart";
+import { DrawingOrientationButton } from "./drawing-orientation-button";
+import { yokeDrawing } from "@/lib/yoke-editing";
 import { YokeGaugePanel } from "./yoke-gauge-panel";
 import { YokePlanDialog } from "./yoke-plan-dialog";
 import { useYokeTools } from "./use-yoke-tools";
@@ -35,21 +38,33 @@ export function YokeEditor({
   tabsFull,
   view,
   onViewChange,
+  upsideDown = false,
+  onFlipView,
+  tabId = "yoke",
+  clipboard,
+  onClipboardChange,
   stitchDraft,
   onStitchDraftChange,
   keyboardEnabled = true,
   children,
+  sidebarExtra,
 }: {
   stitchDraft: YokeStitchDraft;
   onStitchDraftChange: (next: YokeStitchDraft) => void;
   keyboardEnabled?: boolean;
   view: YokeView;
   onViewChange: (view: YokeView) => void;
+  upsideDown?: boolean;
+  onFlipView?: () => void;
+  tabId?: string;
+  clipboard?: ChartClipboard | null;
+  onClipboardChange?: (clipboard: ChartClipboard) => void;
   document: ChartDocument;
   onChange: (document: ChartDocument) => void;
   onDrawingEdit: () => void;
   onCreate: (document: ChartDocument) => boolean;
   children?: ReactNode;
+  sidebarExtra?: ReactNode;
   onStrokeStart: () => void;
   undo: () => void;
   redo: () => void;
@@ -76,6 +91,7 @@ export function YokeEditor({
     view,
     changeDrawing,
     stitchDraft.edits.length > 0,
+    { tabId, clipboard, onCopy: onClipboardChange },
   );
   const stitches = useYokeStitches(
     document,
@@ -87,6 +103,9 @@ export function YokeEditor({
     onStitchDraftChange,
     onDrawingEdit,
   );
+  const floatingDrawing = tools.floating
+    ? yokeDrawing(tools.floating.project, tools.drawing.repeatScope).document
+    : null;
   function beginStroke() {
     if (stitches.action) stitches.begin();
     else onStrokeStart();
@@ -156,6 +175,10 @@ export function YokeEditor({
     tools.setSelection(null);
     if (step === "undo") undo();
     else redo();
+  }
+  function moveSelectionInView(rows: number, columns: number, distance = 1) {
+    const direction = upsideDown ? -1 : 1;
+    tools.nudgeSelection(rows * direction, columns * direction, distance);
   }
   useChartEditorShortcuts(keyboardEnabled, (event) => {
     const key = event.key.toLowerCase();
@@ -238,16 +261,16 @@ export function YokeEditor({
     const distance = event.shiftKey ? 5 : 1;
     switch (key) {
       case "arrowup":
-        tools.moveSelection(-1, 0, distance);
+        moveSelectionInView(-1, 0, distance);
         return true;
       case "arrowdown":
-        tools.moveSelection(1, 0, distance);
+        moveSelectionInView(1, 0, distance);
         return true;
       case "arrowleft":
-        tools.moveSelection(0, -1, distance);
+        moveSelectionInView(0, -1, distance);
         return true;
       case "arrowright":
-        tools.moveSelection(0, 1, distance);
+        moveSelectionInView(0, 1, distance);
         return true;
       default:
         return false;
@@ -347,7 +370,7 @@ export function YokeEditor({
           <summary>
             Yoke plan <span aria-hidden="true">⌄</span>
           </summary>
-          <div className="settings-content yoke-plan-summary">
+          <div className="settings-content studio-plan-summary">
             <p>
               {project.program
                 ? project.program.startingCounts.reduce((a, b) => a + b, 0)
@@ -369,6 +392,7 @@ export function YokeEditor({
             </button>
           </div>
         </details>
+        {sidebarExtra}
         <YokeGaugePanel
           key={JSON.stringify(project.measurements)}
           document={document}
@@ -399,6 +423,7 @@ export function YokeEditor({
               setSelectionMode(mode);
             }}
             onToolChange={chooseTool}
+            onMoveSelection={moveSelectionInView}
             selectionLabel={
               stitches.action ? `Apply ${stitches.label}` : undefined
             }
@@ -444,6 +469,12 @@ export function YokeEditor({
                 </button>
               ))}
             </div>
+            {onFlipView && (
+              <DrawingOrientationButton
+                upsideDown={upsideDown}
+                onToggle={onFlipView}
+              />
+            )}
             {view === "front" || view === "back" ? (
               <select
                 aria-label="Half-yoke side"
@@ -562,13 +593,23 @@ export function YokeEditor({
           ) : null}
           {view === "chart" ? (
             <YokeStandardChart
+              upsideDown={upsideDown}
               project={project}
               zoom={visibleZoom}
               selectedColor={tools.tool === "eraser" ? 0 : color}
               drawing={
                 move.chart
                   ? { ...stitches.markedDrawing, document: move.chart }
-                  : stitches.markedDrawing
+                  : floatingDrawing
+                    ? {
+                        ...stitches.markedDrawing,
+                        document: {
+                          ...stitches.markedDrawing.document,
+                          cells: floatingDrawing.cells,
+                          stitchCellColors: floatingDrawing.stitchCellColors,
+                        },
+                      }
+                    : stitches.markedDrawing
               }
               tool={
                 tools.tool === "row-fill"
@@ -581,6 +622,9 @@ export function YokeEditor({
               onYarnPick={pickingYarn ? pickYarn : undefined}
               onElementSelect={selectingElement ? selectElement : undefined}
               onSelectionMove={tools.moveSelection}
+              onSelectionResize={(size) =>
+                tools.edit({ type: "resize", ...size })
+              }
               onCellPoint={moving ? move.pointAt : undefined}
               moveTarget={move.target}
               selection={
@@ -591,7 +635,7 @@ export function YokeEditor({
                       startColumn: move.source.column,
                       endColumn: move.source.column,
                     }
-                  : tools.selection
+                  : (tools.floating?.selection ?? tools.selection)
               }
               onSelectionChange={tools.setSelection}
               onPaint={(row, column) => tools.paint(row, column, color)}
@@ -610,16 +654,17 @@ export function YokeEditor({
             />
           ) : (
             <YokeCanvas
+              upsideDown={upsideDown}
               sideways={sideways}
               fitRequest={fitRequest}
               onZoomChange={setZoom}
               marks={stitches.marks}
-              project={project}
+              project={tools.floating?.project ?? project}
               view={view}
               zoom={zoom}
               repeat={tools.repeat}
               select={tools.tool === "select"}
-              selection={tools.selection}
+              selection={tools.floating?.selection ?? tools.selection}
               onSelectionChange={tools.setSelection}
               onCellPick={
                 pickingYarn

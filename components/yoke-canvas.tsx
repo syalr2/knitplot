@@ -16,6 +16,7 @@ import { drawYokeCanvas } from "./yoke-canvas-render";
 import { useYokeNavigation } from "./use-yoke-navigation";
 import {
   presentYokePoint,
+  rotateViewPoint,
   unpresentYokePoint,
 } from "@/lib/yoke-view-transform";
 import {
@@ -38,6 +39,7 @@ type Props = {
   onStrokeEnd?: () => void;
   marks?: Record<string, StitchAction>;
   sideways?: boolean;
+  upsideDown?: boolean;
   fitRequest?: number;
   onZoomChange?: (zoom: number) => void;
 };
@@ -56,6 +58,7 @@ export function YokeCanvas({
   onStrokeEnd,
   marks,
   sideways: requestedSideways = false,
+  upsideDown = false,
   fitRequest = 0,
   onZoomChange,
 }: Props) {
@@ -126,7 +129,7 @@ export function YokeCanvas({
       g.inner + Math.min(4, project.cells.length / 2) * g.radialHeight;
     const v = viewport;
     const scale = (v.scale * zoom) / 100;
-    const focus = presentYokePoint(
+    const upright = presentYokePoint(
       {
         x: g.cx + Math.cos(angle) * radius - v.x,
         y: g.cy + Math.sin(angle) * radius - v.y,
@@ -134,6 +137,9 @@ export function YokeCanvas({
       v.width,
       sideways,
     );
+    const focus = upsideDown
+      ? rotateViewPoint(upright, displayWidth, displayHeight)
+      : upright;
     parent.scrollTo({
       left: focus.x * scale - parent.clientWidth / 2,
       top: focus.y * scale - parent.clientHeight / 2,
@@ -142,7 +148,7 @@ export function YokeCanvas({
   // Do not recenter while painting, changing the selected repeat or zooming.
   useEffect(() => {
     recenter();
-  }, [view, sideways]);
+  }, [view, sideways, upsideDown]);
   const previousScale = useRef({ view, scale: displayScale });
   useEffect(() => {
     const previous = previousScale.current,
@@ -172,6 +178,8 @@ export function YokeCanvas({
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+    if (upsideDown)
+      context.transform(-1, 0, 0, -1, displayWidth, displayHeight);
     if (sideways) context.transform(0, -1, 1, 0, 0, viewport.width);
     context.translate(-viewport.x, -viewport.y);
     drawYokeCanvas(
@@ -183,7 +191,7 @@ export function YokeCanvas({
       selection,
       highlight,
       marks,
-      sideways ? Math.PI / 2 : 0,
+      (sideways ? Math.PI / 2 : 0) + (upsideDown ? Math.PI : 0),
     );
   }, [
     project,
@@ -195,17 +203,23 @@ export function YokeCanvas({
     highlight,
     marks,
     sideways,
+    upsideDown,
+    displayWidth,
+    displayHeight,
     viewport.x,
     viewport.y,
     viewport.width,
   ]);
   function cell(event: PointerEvent<HTMLCanvasElement>) {
     const box = event.currentTarget.getBoundingClientRect();
+    const screen = {
+      x: ((event.clientX - box.left) / box.width) * displayWidth,
+      y: ((event.clientY - box.top) / box.height) * displayHeight,
+    };
     const point = unpresentYokePoint(
-      {
-        x: ((event.clientX - box.left) / box.width) * displayWidth,
-        y: ((event.clientY - box.top) / box.height) * displayHeight,
-      },
+      upsideDown
+        ? rotateViewPoint(screen, displayWidth, displayHeight)
+        : screen,
       viewport.width,
       sideways,
     );
@@ -267,7 +281,15 @@ export function YokeCanvas({
             ? "Hold Space and drag to pan. Ctrl/⌘ + scroll to zoom."
             : undefined
         }
-        data-orientation={sideways ? "sideways" : "upright"}
+        data-orientation={
+          upsideDown
+            ? sideways
+              ? "sideways-upside-down"
+              : "upside-down"
+            : sideways
+              ? "sideways"
+              : "upright"
+        }
         style={{
           width: displayWidth * displayScale,
           height: displayHeight * displayScale,

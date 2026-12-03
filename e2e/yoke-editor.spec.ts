@@ -163,7 +163,7 @@ for (const custom of [false, true]) {
         { timeout: 15_000 },
       )
       .toBe(end);
-    await expect(page.locator(".yoke-plan-summary")).toContainText(
+    await expect(page.locator(".studio-plan-summary")).toContainText(
       `${end} stitches`,
     );
     await expect(
@@ -247,7 +247,7 @@ for (const custom of [false, true]) {
     const edited = await active(page);
     expect(edited.knitProgress.stitch).toBeGreaterThan(0);
     await page.reload();
-    await expect(page.locator(".yoke-plan-summary")).toContainText(
+    await expect(page.locator(".studio-plan-summary")).toContainText(
       `${end} stitches`,
     );
     expect(await active(page)).toMatchObject({
@@ -644,7 +644,7 @@ test("yoke controls match the chart toolbar, stay inset and use the shared repea
       exact: true,
     }),
   ).toHaveCSS("font-size", "18px");
-  await expect(page.locator(".yoke-plan-summary p").last()).toHaveCSS(
+  await expect(page.locator(".studio-plan-summary p").last()).toHaveCSS(
     "font-size",
     "12px",
   );
@@ -1591,7 +1591,7 @@ test("reviewed shaping applies in place at eight tabs and supports undo, redo an
     (await saved(page)).tabs.filter((tab) => tab.id !== original.id),
   ).toEqual(otherTabs);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.locator(".yoke-plan-summary")).toContainText(
+  await expect(page.locator(".studio-plan-summary")).toContainText(
     `${original.document.yoke!.cells.at(-1)!.length} stitches`,
   );
   await expect

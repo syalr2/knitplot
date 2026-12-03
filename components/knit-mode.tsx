@@ -23,6 +23,12 @@ import {
   copyStitchCellColors,
 } from "@/lib/chart";
 import type { KnitProgress } from "@/lib/chart-schema";
+import { sockPartRows } from "@/lib/garment-studio";
+import {
+  sockKnitSections,
+  sockSectionSize,
+  sockSectionSizes,
+} from "@/lib/sock-knit-sections";
 import { rowSequence, workedStepLabel } from "@/lib/knit-sequence";
 import { knitChartPages, knitRightToLeft } from "@/lib/knit-chart-pages";
 import { useKnitChartPan } from "./use-knit-chart-pan";
@@ -146,10 +152,11 @@ export function KnitMode({
   );
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const yoke = document.yoke;
+  const sock = document.garment?.kind === "sock" ? document.garment : null;
   const model = useMemo(() => (yoke ? yokeKnitModel(yoke) : null), [yoke]);
   const region = useMemo(
-    () => knitRegion(document, !yoke && progress.trimBorder),
-    [document, yoke, progress.trimBorder],
+    () => knitRegion(document, !yoke && !sock && progress.trimBorder),
+    [document, yoke, sock, progress.trimBorder],
   );
   const sectionColumns = progress.sectionColumns ?? 100;
   const pages = useMemo(
@@ -233,6 +240,27 @@ export function KnitMode({
     activeDocument.palette.map((color) => [color.id, color.hex]),
   );
   const row = clamp(progress.row, 1, activeDocument.height);
+  const sockSectionRows = sockSectionSize(progress.sockSectionRows);
+  const sockSections = sock
+    ? sockKnitSections(
+        activeDocument.height,
+        sockPartRows(document),
+        sockSectionRows,
+      )
+    : [];
+  const sockSection = sockSections.find(
+    (item) => row >= item.firstRound && row <= item.lastRound,
+  );
+  const visibleTopRound = sockSection?.lastRound ?? activeDocument.height;
+  const visibleHeight = sockSection
+    ? sockSection.lastRound - sockSection.firstRound + 1
+    : activeDocument.height;
+  const chartRowOffset = activeDocument.height - visibleTopRound;
+  const visibleCells = activeDocument.cells.slice(
+    chartRowOffset,
+    chartRowOffset + visibleHeight,
+  );
+  const displayedRound = row - (sockSection?.offset ?? 0);
   const structural = Boolean(yoke) || hasStructuralStitches(region.document);
   const rowSteps =
     sectionChart?.rows[row - 1].steps ?? rowStitchSteps(activeDocument, row);
@@ -255,7 +283,7 @@ export function KnitMode({
   const activeStepMath = activeStep
     ? stitchActionMath(activeStep.action)
     : undefined;
-  const rowIndex = activeDocument.height - row;
+  const rowIndex = visibleTopRound - row;
   const markerColumn =
     stitch > 0 ? (orderedRowSteps[stitch - 1]?.column ?? -1) : -1;
   const markerX =
@@ -296,7 +324,7 @@ export function KnitMode({
       ? "Round"
       : "Row";
   const chartWidth = activeDocument.width * aspect;
-  const labelSize = Math.max(0.5, Math.min(0.9, activeDocument.height / 35));
+  const labelSize = Math.max(0.5, Math.min(0.9, visibleHeight / 35));
   const arrowDirection = rightToLeft ? -1 : 1;
   const startX = orderedRowSteps.length
     ? rightToLeft
@@ -307,11 +335,10 @@ export function KnitMode({
   const rightMargin = 2.35;
   const topMargin = labelSize * 1.8;
   const chartRatio =
-    (chartWidth + leftMargin + rightMargin) /
-    (activeDocument.height + topMargin);
+    (chartWidth + leftMargin + rightMargin) / (visibleHeight + topMargin);
   const columnStep =
     activeDocument.width <= 24 ? 1 : activeDocument.width <= 50 ? 5 : 10;
-  const rowStep = activeDocument.height <= 24 ? 1 : 5;
+  const rowStep = visibleHeight <= 24 ? 1 : 5;
 
   useLayoutEffect(() => {
     const frame = chartFrame.current;
@@ -490,7 +517,7 @@ export function KnitMode({
         Previous{" "}
         {previousPage?.row === row && previousPage.section !== section
           ? "section"
-          : yoke
+          : yoke || sock
             ? "round"
             : "row"}
       </button>
@@ -506,7 +533,7 @@ export function KnitMode({
         Next{" "}
         {nextPage?.row === row && nextPage.section !== section
           ? "section"
-          : yoke
+          : yoke || sock
             ? "round"
             : "row"}
       </button>
@@ -564,7 +591,11 @@ export function KnitMode({
           >
             {Array.from({ length: activeDocument.height }, (_, i) => (
               <option key={i} value={i + 1}>
-                {i + 1}
+                {sock
+                  ? i < activeDocument.height - sockPartRows(document)
+                    ? `Leg · ${i + 1}`
+                    : `Foot · ${i + 1 - (activeDocument.height - sockPartRows(document))}`
+                  : i + 1}
               </option>
             ))}
           </select>
@@ -606,7 +637,9 @@ export function KnitMode({
         </div>
         <div className="knit-mode-status">
           <strong>
-            {unitName} {row} of {activeDocument.height}
+            {sockSection && `${sockSection.part} · `}
+            {unitName} {displayedRound} of{" "}
+            {sockSection?.length ?? activeDocument.height}
           </strong>
           {pages && pages.length > 1 ? (
             <span>
@@ -668,20 +701,20 @@ export function KnitMode({
           >
             <svg
               className="knit-mode-chart"
-              viewBox={`${-leftMargin} ${-topMargin} ${chartWidth + leftMargin + rightMargin} ${activeDocument.height + topMargin}`}
+              viewBox={`${-leftMargin} ${-topMargin} ${chartWidth + leftMargin + rightMargin} ${visibleHeight + topMargin}`}
               style={{
                 aspectRatio: chartRatio,
                 width: `calc(min(100cqw, 100cqh * ${chartRatio}) * ${zoom / 100})`,
               }}
               role="img"
-              aria-label={`Chart with row ${row} highlighted${stitch > 0 && progress.markerStyle !== "none" ? ` and a marker on stitch ${stitch}` : ""}`}
+              aria-label={`${sockSection ? `${sockSection.part} chart with round ${displayedRound}` : `Chart with row ${row}`} highlighted${stitch > 0 && progress.markerStyle !== "none" ? ` and a marker on stitch ${stitch}` : ""}`}
             >
               <g shapeRendering="crispEdges">
-                {activeDocument.cells.flatMap((chartRow, chartRowIndex) =>
+                {visibleCells.flatMap((chartRow, chartRowIndex) =>
                   chartRow.map((colorId, columnIndex) => {
                     const action = stitchActionAt(
                       activeDocument,
-                      chartRowIndex,
+                      chartRowOffset + chartRowIndex,
                       yoke
                         ? activeDocument.width - 1 - columnIndex
                         : columnIndex,
@@ -700,13 +733,13 @@ export function KnitMode({
                         height="1"
                         fill={chartCellDisplayColor(
                           activeDocument,
-                          chartRowIndex,
+                          chartRowOffset + chartRowIndex,
                           columnIndex,
                           palette.get(colorId),
                         )}
                         onClick={() => {
                           if (action === "no-stitch") return;
-                          const nextRow = activeDocument.height - chartRowIndex;
+                          const nextRow = visibleTopRound - chartRowIndex;
                           if (sectionChart) {
                             const step =
                               sectionChart.rows[nextRow - 1].atColumn.get(
@@ -735,21 +768,19 @@ export function KnitMode({
                 )}
               </g>
               <g className="knit-mode-action-symbols" pointerEvents="none">
-                {activeDocument.cells.flatMap((chartRow, chartRowIndex) =>
+                {visibleCells.flatMap((chartRow, chartRowIndex) =>
                   chartRow.map((_, columnIndex) => {
                     const action = stitchActionAt(
                       activeDocument,
-                      chartRowIndex,
+                      chartRowOffset + chartRowIndex,
                       columnIndex,
                     );
                     if (action === "knit") return null;
                     const background = chartCellDisplayColor(
                       activeDocument,
-                      chartRowIndex,
+                      chartRowOffset + chartRowIndex,
                       columnIndex,
-                      palette.get(
-                        activeDocument.cells[chartRowIndex][columnIndex],
-                      ),
+                      palette.get(chartRow[columnIndex]),
                     );
                     return (
                       <text
@@ -778,7 +809,7 @@ export function KnitMode({
                 x="0"
                 y={rowIndex + 1}
                 width={activeDocument.width * aspect}
-                height={activeDocument.height - rowIndex - 1}
+                height={visibleHeight - rowIndex - 1}
               />
               <rect
                 className="knit-mode-current-row"
@@ -811,29 +842,29 @@ export function KnitMode({
                       x1={column * aspect}
                       x2={column * aspect}
                       y1="0"
-                      y2={activeDocument.height}
+                      y2={visibleHeight}
                       vectorEffect="non-scaling-stroke"
                     />
                   ),
                 )}
-                {Array.from(
-                  { length: activeDocument.height + 1 },
-                  (_, chartRow) => (
-                    <line
-                      key={`row-${chartRow}`}
-                      className={
-                        majorRowBoundary(chartRow, activeDocument.height)
-                          ? "major"
-                          : undefined
-                      }
-                      x1="0"
-                      x2={activeDocument.width * aspect}
-                      y1={chartRow}
-                      y2={chartRow}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  ),
-                )}
+                {Array.from({ length: visibleHeight + 1 }, (_, chartRow) => (
+                  <line
+                    key={`row-${chartRow}`}
+                    className={
+                      majorRowBoundary(
+                        chartRow,
+                        visibleTopRound - (sockSection?.offset ?? 0),
+                      )
+                        ? "major"
+                        : undefined
+                    }
+                    x1="0"
+                    x2={activeDocument.width * aspect}
+                    y1={chartRow}
+                    y2={chartRow}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
               </g>
               {stitch > 0 && progress.markerStyle !== "none" ? (
                 <g
@@ -879,23 +910,24 @@ export function KnitMode({
                       </text>
                     ) : null,
                 )}
-                {Array.from(
-                  { length: activeDocument.height },
-                  (_, chartRowIndex) => {
-                    const rowNumber = activeDocument.height - chartRowIndex;
-                    return rowNumber % rowStep === 0 ? (
-                      <text
-                        key={`row-label-${chartRowIndex}`}
-                        x={-2.4}
-                        y={chartRowIndex + 0.7}
-                        textAnchor="end"
-                        fontSize={labelSize}
-                      >
-                        {rowNumber}
-                      </text>
-                    ) : null;
-                  },
-                )}
+                {Array.from({ length: visibleHeight }, (_, chartRowIndex) => {
+                  const rowNumber =
+                    visibleTopRound -
+                    chartRowIndex -
+                    (sockSection?.offset ?? 0);
+                  return rowNumber % rowStep === 0 ||
+                    (sockSection && chartRowIndex === visibleHeight - 1) ? (
+                    <text
+                      key={`row-label-${chartRowIndex}`}
+                      x={-2.4}
+                      y={chartRowIndex + 0.7}
+                      textAnchor="end"
+                      fontSize={labelSize}
+                    >
+                      {rowNumber}
+                    </text>
+                  ) : null;
+                })}
               </g>
               {startX !== undefined ? (
                 <g
@@ -931,7 +963,51 @@ export function KnitMode({
               </label>
             </div>
           ) : null}
-          {sectionSizeControl}
+          {(!sock || region.document.width > 50) && sectionSizeControl}
+          {sockSection && (
+            <>
+              <label className="knit-section-size">
+                Max rounds per section
+                <select
+                  value={sockSectionRows}
+                  onChange={(event) => {
+                    const next = sockSectionSizes.find(
+                      (size) => size === Number(event.target.value),
+                    );
+                    if (next)
+                      onProgressChange({ ...progress, sockSectionRows: next });
+                  }}
+                >
+                  {sockSectionSizes.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {sockSections.length > 1 && (
+                <label className="knit-section-size">
+                  Chart section
+                  <select
+                    value={sockSection.firstRound}
+                    onChange={(event) =>
+                      update(
+                        Number(event.target.value),
+                        0,
+                        workIndex(Number(event.target.value), 0),
+                      )
+                    }
+                  >
+                    {sockSections.map(({ part, start, end, firstRound }) => (
+                      <option key={firstRound} value={firstRound}>
+                        {part} · Rounds {start}–{end}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </>
+          )}
           {sectionChart ? (
             <div className="knit-section-location">
               {pageCount > 1 && (
@@ -943,7 +1019,17 @@ export function KnitMode({
             </div>
           ) : null}
           <div className="knit-mode-options">
-            {model?.identical ? (
+            {sock && sock.repeats > 1 ? (
+              <p>
+                Work{" "}
+                {pageCount > 1 ? "all sections of this repeat" : "this repeat"}{" "}
+                {sock.repeats} times per round.
+              </p>
+            ) : sock ? (
+              <p>
+                This chart shows the full circumference. Work it once per round.
+              </p>
+            ) : model?.identical ? (
               <p>
                 Work{" "}
                 {pages && pages.length > 1
@@ -957,7 +1043,7 @@ export function KnitMode({
                 Go to marker
               </button>
             ) : null}
-            {!yoke ? (
+            {!yoke && !sock ? (
               <>
                 <div
                   className={`knit-mode-settings-grid ${isDuplicate ? "single" : ""}`}
@@ -1033,7 +1119,7 @@ export function KnitMode({
                 </button>
               ))}
             </div>
-            {!yoke && progress.trimBorder && !region.trimmed ? (
+            {!yoke && !sock && progress.trimBorder && !region.trimmed ? (
               <small>There is no empty outer border to trim.</small>
             ) : null}
           </div>
@@ -1076,6 +1162,15 @@ export function KnitMode({
               </div>
             </div>
           ) : null}
+          {sockSection?.part === "Foot" && displayedRound === 1 && (
+            <p className="knit-short-row-prelude">
+              {sock?.heel === "forethought"
+                ? "Place the waste yarn for the heel before working Foot Round 1."
+                : sock?.heel === "flap"
+                  ? "Follow the heel and gusset instructions. Work the foot chart on the instep during the gusset."
+                  : "Work the short-row heel before starting the foot chart."}
+            </p>
+          )}
           {activeStep ? (
             <div
               className={`knit-current-step ${activeStep.action !== "knit" ? "shaping" : ""}`}
@@ -1158,7 +1253,7 @@ export function KnitMode({
             </button>
           </div>
           <button className="knit-reset" onClick={() => update(1, 0, 0)}>
-            Start again from {yoke ? "round" : "row"} 1
+            Start again from {yoke || sock ? "round" : "row"} 1
           </button>
           <p className="knit-keyboard-hint">
             Use the left and right arrow keys for{" "}

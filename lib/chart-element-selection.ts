@@ -1,5 +1,4 @@
 import {
-  chartCellDisplayColor,
   stitchActionAt,
   type CellSelection,
   type ChartDocument,
@@ -38,7 +37,6 @@ export function selectChartElement(
   document: ChartDocument,
   row: number,
   column: number,
-  extraBackgroundColours: readonly string[] = [],
 ): CellSelection | null {
   const { width, height, cells } = document;
   const background = elementBackground(document);
@@ -46,9 +44,6 @@ export function selectChartElement(
     document.palette.map(({ id, hex }) => [id, hex.toLowerCase()]),
   );
   const backgroundHex = yarns.get(background);
-  const ignored = new Set(
-    extraBackgroundColours.map((hex) => hex.toLowerCase()),
-  );
   function foreground(r: number, c: number) {
     if (r < 0 || r >= height || c < 0 || c >= width) return false;
     const yarn = yarns.get(cells[r][c]);
@@ -57,10 +52,7 @@ export function selectChartElement(
       stitchActionAt(document, r, c) === "no-stitch"
     )
       return false;
-    return (
-      !ignored.size ||
-      !ignored.has(chartCellDisplayColor(document, r, c, yarn).toLowerCase())
-    );
+    return true;
   }
   if (!foreground(row, column)) return null;
   let startRow = row,

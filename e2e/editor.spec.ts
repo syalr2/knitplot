@@ -9,6 +9,7 @@ import {
 import { newChartTab, STORAGE_KEY, workspaceSave } from "../lib/workspace";
 import { yokeDocument } from "../lib/yoke-document";
 import { makeYokeFixture } from "../lib/yoke-test-fixtures";
+import { createGarmentChart } from "../lib/garment-studio";
 
 test("retired service routes are absent in the public build", async ({
   request,
@@ -27,6 +28,444 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("knitplot-tutorial-v1", "seen"),
   );
+});
+
+test("the production menu opens Sock Studio and keeps Hat Studio private", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/?studio=hat");
+  await expect(page.getByRole("dialog", { name: "Plan your hat" })).toHaveCount(
+    0,
+  );
+  expect((await request.get("/garment-studio/hats")).status()).toBe(404);
+  await page.getByRole("button", { name: "+ New chart" }).click();
+  await expect(page.getByRole("button", { name: "Hat studio" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Sock studio" }).click();
+  const plan = page.getByRole("dialog", { name: "Plan your socks" });
+  await expect(plan).toBeVisible();
+  await plan.getByRole("button", { name: "Open chart" }).click();
+  await expect(
+    page.getByRole("button", { name: "Edit sock plan" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Heel yarn")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Refresh preview" }),
+  ).toBeVisible();
+});
+
+test("colour picks and gauge or plan changes can be undone and redone across chart types", async ({
+  page,
+}) => {
+  const garmentSettings = {
+    repeats: 8,
+    trimRounds: 14,
+    footLength: 24,
+    heel: "short-row",
+    brimYarn: "accent",
+  } as const;
+  const tabs = [
+    newChartTab({ ...defaultDocument, name: "Undo chart" }, "undo-regular"),
+    newChartTab(yokeDocument(makeYokeFixture(), "Undo yoke"), "undo-yoke"),
+    newChartTab(
+      createGarmentChart(
+        { ...garmentSettings, kind: "sock", brim: "none", footChartRows: 36 },
+        8,
+        58,
+        32,
+        44,
+      ),
+      "undo-sock",
+    ),
+    newChartTab(
+      createGarmentChart(
+        { ...garmentSettings, kind: "hat", brim: "solid" },
+        14,
+        25,
+        22,
+        30,
+      ),
+      "undo-hat",
+    ),
+  ];
+  await page.addInitScript(
+    ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+    { key: STORAGE_KEY, value: workspaceSave(tabs, tabs[0].id) },
+  );
+  await page.goto("/");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  for (const { document } of tabs) {
+    await page.getByRole("tab", { name: document.name, exact: true }).click();
+    const picker = page.getByLabel("Change colour 1", { exact: true });
+    const original = await picker.inputValue();
+    await picker.evaluate((element) => {
+      const input = element as HTMLInputElement;
+      for (const hex of ["#112233", "#334455"]) {
+        input.value = hex;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await expect(undo).toBeDisabled();
+    await picker.fill("#a1b2c3");
+    await expect(undo).toBeEnabled();
+    await picker.focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(picker).toHaveValue(original);
+    await expect(undo).toBeDisabled();
+    await redo.click();
+    await expect(picker).toHaveValue("#a1b2c3");
+
+    if (document.garment?.kind === "sock") {
+      const editPlan = page.getByRole("button", { name: "Edit sock plan" });
+      const size = page.getByText("32 stitches × 44 rounds per 10 cm");
+      const plan = page.getByRole("dialog", { name: "Edit sock plan" });
+      await editPlan.click();
+      await plan.getByLabel("Stitches per 10 cm").fill("30");
+      await plan.getByLabel("Leg rounds below cuff").fill("64");
+      await plan.getByRole("button", { name: "Apply sock plan" }).click();
+      await expect(size).toHaveCount(0);
+      await undo.click();
+      await expect(size).toBeVisible();
+      await expect(page.getByText("Preview needs a refresh.")).toHaveCount(0);
+      await redo.click();
+      await editPlan.click();
+      await expect(plan.getByLabel("Leg rounds below cuff")).toHaveValue("64");
+      await expect(plan.getByLabel("Stitches per 10 cm")).toHaveValue("30");
+      await plan.getByRole("button", { name: "Cancel" }).click();
+
+      // Changing the heel updates the live sock without refreshing other edits.
+      await page.getByLabel("Change colour 2", { exact: true }).fill("#bc98aa");
+      const heel = page.getByRole("combobox", { name: "Heel yarn" });
+      const originalHeel = await heel.inputValue();
+      await heel.selectOption({ label: "Custom colour…" });
+      const custom = page.getByRole("dialog", { name: "Custom heel colour" });
+      await custom.getByLabel("Hex code").fill("#5577aa");
+      await custom.getByRole("button", { name: "Apply colour" }).click();
+      await expect(heel.locator("option:checked")).toHaveText("#5577AA");
+      await undo.click();
+      await expect(heel).toHaveValue(originalHeel);
+      await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
+      await redo.click();
+      await expect(heel.locator("option:checked")).toHaveText("#5577AA");
+      await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
+    } else {
+      const gauge = page.locator(".gauge-settings");
+      const stitches = gauge.getByRole("spinbutton", {
+        name: document.yoke ? "Gauge stitches" : "Stitches",
+        exact: true,
+      });
+      const before = await stitches.inputValue();
+      const after = String(Number(before) + 2);
+      await stitches.fill(after);
+      if (document.yoke)
+        await gauge.getByRole("button", { name: "Update gauge" }).click();
+      else await stitches.press("Enter");
+      await undo.click();
+      await expect(stitches).toHaveValue(before);
+      await redo.click();
+      await expect(stitches).toHaveValue(after);
+      const units = gauge.getByRole("combobox");
+      await units.selectOption("in");
+      await undo.click();
+      await expect(units).toHaveValue("cm");
+      await redo.click();
+      await expect(units).toHaveValue("in");
+    }
+  }
+});
+
+test("sock and yoke float warnings use separate saved limits", async ({
+  page,
+}) => {
+  const sock = createGarmentChart(
+    {
+      kind: "sock",
+      repeats: 8,
+      trimRounds: 14,
+      footLength: 24,
+      heel: "short-row",
+      brim: "none",
+      brimYarn: "accent",
+    },
+    8,
+    12,
+    32,
+    44,
+  );
+  sock.cells.at(-1)![2] = "ink";
+  const yoke = makeYokeFixture();
+  yoke.cells[0][2] = 1;
+  const workspace = workspaceSave(
+    [
+      newChartTab(sock, "float-sock"),
+      newChartTab(yokeDocument(yoke, "Float test yoke"), "float-yoke"),
+    ],
+    "float-sock",
+  );
+  await page.addInitScript(
+    ({ key, workspace }) => {
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify(workspace));
+    },
+    { key: STORAGE_KEY, workspace },
+  );
+  await page.goto("/");
+  const summary = page.locator("summary").filter({ hasText: "Float warnings" });
+  const input = page.getByRole("spinbutton", {
+    name: "Warn above this many stitches",
+  });
+  const warnings = page.getByRole("list", { name: "Rounds with long floats" });
+  await summary.click();
+  await expect(warnings.getByText("Leg · Round 1")).toBeVisible();
+  await expect(warnings.getByText("Colour 1: 7 sts")).toBeVisible();
+  await input.fill("7");
+  await expect(warnings).toHaveCount(0);
+  await page.getByRole("tab", { name: "Float test yoke" }).click();
+  await summary.click();
+  await expect(input).toHaveValue("5");
+  await expect(warnings.getByText("Yoke · Round 1")).toBeVisible();
+  await page
+    .getByRole("checkbox", { name: "Warn about long floats" })
+    .uncheck();
+  await expect(warnings).toHaveCount(0);
+  await page.getByRole("tab", { name: "Untitled socks", exact: true }).click();
+  if (!(await input.isVisible())) await summary.click();
+  await expect(input).toHaveValue("7");
+  await expect(
+    page.getByRole("checkbox", { name: "Warn about long floats" }),
+  ).toBeChecked();
+});
+
+test("sock Knit Mode caps the visible rounds, keeps its marker and separates leg and foot", async ({
+  page,
+}) => {
+  const sock = createGarmentChart(
+    {
+      kind: "sock",
+      repeats: 8,
+      trimRounds: 14,
+      footLength: 24,
+      heel: "forethought",
+      brim: "none",
+      brimYarn: "accent",
+      footChartRows: 83,
+    },
+    8,
+    66,
+    32,
+    44,
+  );
+  const tab = newChartTab(sock, "knit-sock");
+  tab.knitProgress.sockSectionRows = 10;
+  const workspace = workspaceSave([tab], "knit-sock");
+  await page.addInitScript(
+    ({ key, workspace }) =>
+      localStorage.setItem(key, JSON.stringify(workspace)),
+    { key: STORAGE_KEY, workspace },
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knit mode", exact: true }).click();
+  const mode = page.getByRole("dialog", { name: "Knit mode" });
+  const cap = mode.getByLabel("Max rounds per section");
+  const sections = mode.getByLabel("Chart section");
+  const cells = mode.locator(".knit-mode-chart > g:first-child > rect");
+  await expect(cap).toHaveValue("50");
+  await expect(cells).toHaveCount(50 * 8);
+  await expect(
+    mode.getByText("Work this repeat 8 times per round."),
+  ).toBeVisible();
+  await cap.selectOption("25");
+  await sections.selectOption("26");
+  await expect(mode.getByText("Leg · Round 26 of 66")).toBeVisible();
+  await cells.last().click();
+  await expect(mode.getByText("Marker on stitch 1 of 8")).toBeVisible();
+  await cap.selectOption("100");
+  await expect(mode.getByText("Leg · Round 26 of 66")).toBeVisible();
+  await expect(mode.getByText("Marker on stitch 1 of 8")).toBeVisible();
+  await expect(cells).toHaveCount(66 * 8);
+  await sections.selectOption("67");
+  await expect(mode.getByText("Foot · Round 1 of 83")).toBeVisible();
+  await expect(
+    mode.getByText(
+      "Place the waste yarn for the heel before working Foot Round 1.",
+    ),
+  ).toBeVisible();
+  await expect(cells).toHaveCount(83 * 8);
+  await cap.selectOption("25");
+  await cells.first().click();
+  await expect(mode.getByText("Foot · Round 25 of 83")).toBeVisible();
+  await mode.getByRole("button", { name: "Next round", exact: true }).click();
+  await expect(mode.getByText("Foot · Round 26 of 83")).toBeVisible();
+});
+
+test("a nudged motif leaves stripes intact and can be resized by a corner", async ({
+  page,
+}) => {
+  const sock = createGarmentChart(
+    {
+      kind: "sock",
+      repeats: 8,
+      trimRounds: 14,
+      footLength: 24,
+      heel: "short-row",
+      brim: "none",
+      brimYarn: "accent",
+      footChartRows: 83,
+    },
+    8,
+    66,
+    32,
+    44,
+  );
+  sock.cells[3].fill("accent");
+  sock.cells[5][2] = "ink";
+  const workspace = workspaceSave(
+    [newChartTab(sock, "floating-sock")],
+    "floating-sock",
+  );
+  await page.addInitScript(
+    ({ key, workspace }) =>
+      localStorage.setItem(key, JSON.stringify(workspace)),
+    { key: STORAGE_KEY, workspace },
+  );
+  await page.goto("/");
+  const foot = page.getByRole("img", { name: /^Foot chart:/ });
+  const cells = foot.locator(":scope > g:first-child > rect");
+  const at = (row: number, column: number) => cells.nth(row * 8 + column);
+  const savedCell = (row: number, column: number) =>
+    page.evaluate(
+      ({ key, row, column }) =>
+        JSON.parse(localStorage.getItem(key)!).tabs[0].document.cells[row][
+          column
+        ],
+      { key: STORAGE_KEY, row, column },
+    );
+  await expect(foot).toBeVisible();
+  await page.keyboard.press("2");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("button", { name: "Element", exact: true }).click();
+  await at(5, 2).click();
+  await page.keyboard.down("ArrowUp");
+  await page.keyboard.down("ArrowUp"); // over the stripe, with the key still held
+  await expect(at(3, 2)).toHaveAttribute("fill", "#eee2c9");
+  expect(await savedCell(3, 2)).toBe("accent");
+  await page.keyboard.down("ArrowUp");
+  await page.keyboard.down("ArrowUp");
+  await page.keyboard.up("ArrowUp");
+  await expect(at(3, 2)).toHaveAttribute("fill", "#476b83");
+  await expect.poll(() => savedCell(1, 2)).toBe("ink");
+  expect(await savedCell(3, 2)).toBe("accent");
+
+  const corner = foot.locator('[data-resize-corner="se"]');
+  await corner.scrollIntoViewIfNeeded();
+  await expect(corner).toHaveCSS("cursor", "nwse-resize");
+  const start = (await corner.boundingBox())!;
+  const end = (await at(2, 3).boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(end.x + end.width * 0.9, end.y + end.height * 0.9, {
+    steps: 4,
+  });
+  await expect(foot.locator(".chart-resize-preview")).toBeVisible();
+  await page.mouse.up();
+  await expect(at(1, 2)).toHaveAttribute("fill", "#eee2c9");
+  await expect(at(2, 3)).toHaveAttribute("fill", "#eee2c9");
+  await expect(at(3, 2)).toHaveAttribute("fill", "#476b83");
+});
+
+test("sock shortcuts act on the active drawing chart and leave text fields alone", async ({
+  page,
+}) => {
+  const sock = createGarmentChart(
+    {
+      kind: "sock",
+      repeats: 8,
+      trimRounds: 14,
+      footLength: 24,
+      heel: "short-row",
+      brim: "none",
+      brimYarn: "accent",
+      footChartRows: 83,
+    },
+    8,
+    66,
+    32,
+    44,
+  );
+  const workspace = workspaceSave(
+    [newChartTab(sock, "shortcut-sock")],
+    "shortcut-sock",
+  );
+  await page.addInitScript(
+    ({ key, workspace }) => {
+      localStorage.setItem(key, JSON.stringify(workspace));
+    },
+    { key: STORAGE_KEY, workspace },
+  );
+  await page.goto("/");
+  const leg = page.getByRole("img", { name: /^Leg chart:/ });
+  const foot = page.getByRole("img", { name: /^Foot chart:/ });
+  await expect(foot).toBeVisible();
+
+  await page.keyboard.press("1");
+  await expect(leg).toBeVisible();
+  await expect(foot).toHaveCount(0);
+  await page.keyboard.press("2");
+  await expect(foot).toBeVisible();
+  await expect(leg).toHaveCount(0);
+  await page.keyboard.press("3");
+  await expect(leg).toBeVisible();
+  await expect(foot).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(foot.locator(".chart-selection")).toHaveAttribute(
+    "height",
+    "83",
+  );
+  await expect(leg.locator(".chart-selection")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("r");
+  await expect(
+    page.getByRole("button", { name: "Fill row section" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const cells = foot.locator(":scope > g:first-child > rect");
+  await cells.nth(10).click();
+  await expect(cells.nth(8)).toHaveAttribute("fill", "#eee2c9");
+  await expect(cells.nth(2)).toHaveAttribute("fill", "#544339");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(cells.nth(8)).toHaveAttribute("fill", "#544339");
+
+  await page.keyboard.press("u");
+  await expect(foot).toHaveAttribute("data-orientation", "upside-down");
+  await page.keyboard.press("d");
+  await cells.nth(18).click();
+  await page.keyboard.press("s");
+  await cells.nth(18).click();
+  await page
+    .getByRole("button", { name: "Move selection up", exact: true })
+    .click();
+  await expect(cells.nth(26)).toHaveAttribute("fill", "#eee2c9");
+  await expect(cells.nth(18)).toHaveAttribute("fill", "#544339");
+  await page
+    .getByRole("button", { name: "Move selection left", exact: true })
+    .click();
+  await expect(cells.nth(27)).toHaveAttribute("fill", "#eee2c9");
+  await page.keyboard.press("Escape");
+  const name = page.getByRole("textbox", { name: "Chart name" });
+  await name.focus();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" 1ru");
+  await expect(name).toHaveValue("Untitled socks 1ru");
+  await expect(leg).toBeVisible();
+  await expect(foot).toHaveAttribute("data-orientation", "upside-down");
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  await page.keyboard.press("?");
+  const guide = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(guide.getByText("Sock Studio", { exact: true })).toBeVisible();
+  await expect(
+    guide.getByText("Fill row section", { exact: true }),
+  ).toBeVisible();
 });
 
 test("From image can import a 20-colour palette", async ({ page }) => {

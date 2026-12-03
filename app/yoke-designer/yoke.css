@@ -95,22 +95,6 @@
   font-size: 12px;
   width: auto;
 }
-.yoke-plan-summary p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-  margin: 6px 0;
-}
-.yoke-plan-summary p:first-child {
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 500;
-}
-.yoke-plan-summary button {
-  font-size: 12px;
-  min-height: 32px;
-  margin-top: 6px;
-}
 .yoke-zoom-controls select {
   background: transparent;
   border: 0;

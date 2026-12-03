@@ -9,6 +9,9 @@ import { HttpError } from "./http";
 import { yokeProjectSchema } from "./yoke-project";
 import { yokeChart } from "./yoke-chart";
 import { gaugeMeasurementSchema } from "./gauge-schema";
+import { sockHeels } from "./garment-studio";
+import { sockSectionSizes } from "./sock-knit-sections";
+import { maxFloatLimit } from "./float-warnings";
 import { MAX_COLOUR_NAME_LENGTH, MAX_PALETTE_COLOURS } from "./palette-colours";
 
 import { stitchActionSchema, stitchPaletteActionSchema } from "./stitch-schema";
@@ -22,6 +25,25 @@ export const chartDocumentSchema = z
       .object({ id: z.uuid(), handle: z.string().regex(/^[a-z0-9_]{3,24}$/) })
       .optional(),
     yoke: yokeProjectSchema.optional(),
+    garment: z
+      .object({
+        kind: z.enum(["hat", "sock"]),
+        repeats: z.number().int().min(1).max(24),
+        trimRounds: z.number().int().min(1).max(100),
+        footLength: z.number().min(10).max(40),
+        footColourwork: z.boolean().optional(),
+        footChartRows: dimension(MAX_CHART_ROWS).optional(),
+        heel: z.enum(sockHeels),
+        heelYarn: z.string().min(1).max(200).optional(),
+        cuffYarn: z.string().min(1).max(200).optional(),
+        toeYarn: z.string().min(1).max(200).optional(),
+        brim: z.enum(["none", "solid", "chart"]),
+        brimYarn: z.string().min(1).max(200),
+        crownStyle: z.enum(["spiral", "paired", "centred"]).optional(),
+        brimRib: z.enum(["1x1", "2x2", "stockinette"]).optional(),
+        cuffRib: z.enum(["1x1", "2x2"]).optional(),
+      })
+      .optional(),
     width: dimension(MAX_CHART_STITCHES),
     height: dimension(MAX_CHART_ROWS),
     gaugeStitches: gaugeMeasurementSchema,
@@ -74,6 +96,20 @@ export const chartDocumentSchema = z
       .optional(),
   })
   .superRefine((doc, ctx) => {
+    if (
+      doc.garment?.footChartRows &&
+      (doc.garment.kind !== "sock" || doc.garment.footChartRows >= doc.height)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["garment", "footChartRows"],
+        message: "A foot chart must leave at least one leg round.",
+      });
+    if (doc.yoke && doc.garment)
+      ctx.addIssue({
+        code: "custom",
+        message: "A chart can only have one garment plan.",
+      });
     if (doc.yoke) {
       let expected: ChartDocument;
       try {
@@ -153,6 +189,10 @@ export function readChartDocument(value: unknown): ChartDocument {
 export const previewSettingsSchema = z
   .object({
     yokeView: z.enum(["whole", "repeat", "chart", "front", "back"]).optional(),
+    sockChartView: z.enum(["leg", "foot", "both"]).optional(),
+    drawingUpsideDown: z.boolean().optional(),
+    floatWarningsEnabled: z.boolean().optional(),
+    floatWarningLimit: z.number().int().min(1).max(maxFloatLimit).optional(),
     repeatX: z.number().int().min(1).max(3).default(1),
     repeatY: z.number().int().min(1).max(3).default(1),
     repeatStyle: z.enum(["normal", "mirrored"]).default("normal"),
@@ -176,6 +216,8 @@ export const knitProgressSchema = z.object({
   section: z.number().int().min(0).max(39).optional(),
   viewSection: z.number().int().min(0).max(319).optional(),
   sectionColumns: z.number().int().min(25).max(200).optional(),
+  // Keep earlier workspace values readable; Knit Mode uses the new default.
+  sockSectionRows: z.literal([...sockSectionSizes, 10, 15, 20]).optional(),
   shortRowNoteSeen: z.boolean().optional(),
   trimBorder: z.boolean().default(false),
   markerStyle: z

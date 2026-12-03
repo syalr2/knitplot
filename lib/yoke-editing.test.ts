@@ -6,6 +6,8 @@ import {
   suggestYokeSchedule,
 } from "./yoke-plan";
 import { createYokeProject } from "./yoke-project";
+import { cloneDocument, createStitchActions, defaultDocument } from "./chart";
+import { copyChartSelection } from "./chart-clipboard";
 import { yokeChart } from "./yoke-chart";
 import {
   yokeDrawing,
@@ -14,12 +16,81 @@ import {
   fillYoke,
   yokeRepeatsDiffer,
   copyYokeRepeat,
+  pasteYokeChartSelection,
 } from "./yoke-editing";
 import { yokeCanvasViewport } from "./yoke-canvas-view";
 import { yokeGeometry, yokeCellAt } from "./yoke-layout";
 const make = () =>
   createYokeProject(m, suggestYokeSchedule(calculateYokeTargets(m), m.repeats));
 const area = { startRow: 0, startColumn: 1, endRow: 1, endColumn: 2 };
+
+test("resize changes yoke colourwork without moving increases", () => {
+  const original = make();
+  const source = { startRow: 0, endRow: 0, startColumn: 1, endColumn: 1 };
+  const painted = editYokeSelection(
+    original,
+    yokeDrawing(original, 0),
+    source,
+    { type: "fill-yarn", color: "yarn-1" },
+    false,
+  ).project;
+  const drawing = yokeDrawing(painted, 0);
+  const resized = editYokeSelection(
+    painted,
+    drawing,
+    source,
+    { type: "resize", width: 2, height: 1 },
+    false,
+  );
+  assert.deepEqual(
+    yokeDrawing(resized.project, 0).document.cells[0].slice(0, 2),
+    ["yarn-1", "yarn-1"],
+  );
+  assert.deepEqual(resized.project.events, original.events);
+  assert.deepEqual(
+    yokeDrawing(resized.project, 0).document.stitchActions,
+    drawing.document.stitchActions,
+  );
+});
+
+test("a chart can paste into a yoke repeat with a newly imported yarn and no copied shaping", () => {
+  const project = make();
+  const drawing = yokeDrawing(project, 0);
+  const source = cloneDocument(defaultDocument);
+  source.palette[1] = {
+    ...source.palette[1],
+    hex: "#103468",
+    name: "Ink blue",
+  };
+  source.cells[0][0] = source.palette[1].id;
+  source.stitchActions = createStitchActions(source.width, source.height);
+  source.stitchActions[0][0] = "m1l";
+  const clipboard = copyChartSelection(
+    source,
+    { startRow: 0, endRow: 0, startColumn: 0, endColumn: 0 },
+    "sock",
+  )!;
+  const anchor = { startRow: 0, endRow: 0, startColumn: 1, endColumn: 1 };
+  const next = pasteYokeChartSelection(
+    project,
+    drawing,
+    anchor,
+    false,
+    "yoke",
+    clipboard,
+  );
+  const target = drawing.yokeCell(0, 1)!;
+  assert.equal(next.project.palette.at(-1), "#103468");
+  assert.equal(next.project.paletteNames?.at(-1), "Ink blue");
+  assert.equal(
+    next.project.cells[target.row][target.column],
+    project.palette.length,
+  );
+  assert.deepEqual(
+    yokeDrawing(next.project, 0).document.stitchActions,
+    drawing.document.stitchActions,
+  );
+});
 
 test("choosing a repeat projects and edits only that repeat, or all when explicitly enabled", () => {
   const project = make();
