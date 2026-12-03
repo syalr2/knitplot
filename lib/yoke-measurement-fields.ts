@@ -64,7 +64,7 @@ const fields: Field[] = [
   {
     key: "backRise",
     label: "Extra back-neck height",
-    help: "Extra fabric height at centre back compared with the front. Enter 0 to omit. Short-row turn positions are not generated yet.",
+    help: "Extra fabric height at centre back compared with the front. Enter 0 to omit. Review or edit suggested turns in the plan preview.",
   },
   {
     key: "repeats",

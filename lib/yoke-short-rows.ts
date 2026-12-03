@@ -6,6 +6,37 @@ export const yokeShortRowsSchema = z.object({
 });
 export type YokeShortRows = z.infer<typeof yokeShortRowsSchema>;
 
+/** Suggest editable turns for a new plan. Keep the front of the neck clear. */
+export function suggestYokeShortRows(
+  measurements: YokeMeasurements,
+): YokeShortRows {
+  const { neck, shortRowPairs: pairs } = calculateYokeTargets(measurements);
+  if (!pairs) return { distances: [] };
+  const gaps = pairs - 1;
+  const first = Math.max(2, Math.round(neck * 0.25));
+  const last = Math.min(Math.floor((neck - 1) / 2), Math.round(neck * 0.4));
+  if (pairs > 200 || first + 2 * gaps > last)
+    throw new Error(
+      "These turns are too crowded for the suggested spacing. Enter custom turn distances or reduce the extra back-neck height.",
+    );
+  // Keep the usual start when possible; move it earlier to make room for
+  // three-stitch gaps. When spacing is tight, put the shorter gaps first.
+  const start = Math.max(
+    first,
+    Math.min(Math.round(neck * 0.3), last - 3 * gaps),
+  );
+  if (!gaps) return { distances: [start] };
+  const spread = Math.min(last - start, 4 * gaps);
+  const step = Math.floor(spread / gaps);
+  const longerGaps = spread % gaps;
+  return {
+    distances: Array.from(
+      { length: pairs },
+      (_, i) => start + step * i + Math.max(0, i - (gaps - longerGaps)),
+    ),
+  };
+}
+
 /** German short rows, symmetrically widening or narrowing from centre back.
  * Distances include the last worked stitch, which becomes the DS after turning.
  * The closing full round is chart round 1, not an extra uncounted full round.
@@ -16,8 +47,8 @@ export function planYokeShortRows(
 ) {
   const target = calculateYokeTargets(measurements);
   const pairs = target.shortRowPairs;
-  // Suggestions follow Wise Owl Knits' published 60% -> 80% coverage recipe.
-  // Manual turns may narrow instead; never cross centre front or repeat a turn.
+  // Older charts without explicit turns keep their original 60–80% coverage.
+  // New plans store their suggested or custom turns explicitly.
   const maxDistance = Math.floor((target.neck - 1) / 2);
   if (pairs > 200 || (pairs > 0 && maxDistance - 2 * (pairs - 1) < 2))
     throw new Error(

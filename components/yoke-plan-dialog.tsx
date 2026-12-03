@@ -21,7 +21,11 @@ import { YokeCanvas } from "./yoke-canvas";
 import { YokeShortRowPlanner } from "./yoke-short-row-planner";
 import type { YokeField } from "@/lib/yoke-measurement-fields";
 import type { YokeMeasurementMode } from "@/lib/yoke-measurement-mode";
-import type { YokeShortRows } from "@/lib/yoke-short-rows";
+import {
+  planYokeShortRows,
+  suggestYokeShortRows,
+  type YokeShortRows,
+} from "@/lib/yoke-short-rows";
 
 const noEdit = () => {};
 
@@ -124,7 +128,25 @@ export function YokePlanDialog({
       ? reshapeYoke(base.yoke, pending.measurements, pending.events, mode)
       : createYokeProject(pending.measurements, pending.events)
     : null;
-  if (proposal && shortRows) proposal.shortRows = shortRows;
+  if (proposal && shortRows) {
+    proposal.shortRows = shortRows;
+  } else if (proposal && !proposal.shortRows) {
+    const next = calculateYokeTargets(proposal.measurements);
+    const previous = base?.yoke
+      ? calculateYokeTargets(base.yoke.measurements)
+      : undefined;
+    if (
+      !previous ||
+      next.neck !== previous.neck ||
+      next.shortRowPairs !== previous.shortRowPairs
+    ) {
+      try {
+        proposal.shortRows = suggestYokeShortRows(proposal.measurements);
+      } catch {
+        // Leave the planner open to manual turns if the suggestion cannot fit.
+      }
+    }
+  }
   const structural =
     !base?.yoke ||
     !!base.yoke.program ||
@@ -141,6 +163,7 @@ export function YokePlanDialog({
         throw new Error(
           "The chart changed while planning. Close and reopen Edit shaping before applying.",
         );
+      planYokeShortRows(proposal.measurements, proposal.shortRows);
       const next = readChartDocument(
         yokeDocument(
           proposal,

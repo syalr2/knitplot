@@ -30,6 +30,42 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test("a new circular yoke saves adaptive short-row turns without a manual edit", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "+ New chart" }).click();
+  await page
+    .getByRole("button", { name: "Circular yoke", exact: true })
+    .click();
+  const plan = page.getByRole("dialog", { name: "Create circular yoke" });
+  await plan.getByLabel("Extra back-neck height", { exact: false }).fill("3.5");
+  await plan
+    .getByRole("button", { name: "Calculate targets", exact: true })
+    .click();
+  await plan.getByRole("button", { name: "Preview yoke", exact: true }).click();
+  await plan
+    .locator("summary")
+    .filter({ hasText: /^Neckline short rows$/ })
+    .click();
+  for (const [i, distance] of [22, 25, 28, 31, 34].entries())
+    await expect(
+      plan.getByLabel(`Pair ${i + 1}: stitches each side`),
+    ).toHaveValue(String(distance));
+  await plan.getByRole("button", { name: "Create yoke", exact: true }).click();
+  await expect(plan).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate((key) => {
+        const workspace = JSON.parse(localStorage.getItem(key)!);
+        return workspace.tabs.find(
+          (tab: { id: string }) => tab.id === workspace.activeTabId,
+        )?.document.yoke?.shortRows?.distances;
+      }, STORAGE_KEY),
+    )
+    .toEqual([22, 25, 28, 31, 34]);
+});
+
 test("the production menu opens Sock Studio and keeps Hat Studio private", async ({
   page,
   request,

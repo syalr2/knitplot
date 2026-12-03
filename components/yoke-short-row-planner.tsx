@@ -1,7 +1,11 @@
 "use client";
 import { useState } from "react";
 import { calculateYokeTargets, type YokeMeasurements } from "@/lib/yoke-plan";
-import { planYokeShortRows, type YokeShortRows } from "@/lib/yoke-short-rows";
+import {
+  planYokeShortRows,
+  suggestYokeShortRows,
+  type YokeShortRows,
+} from "@/lib/yoke-short-rows";
 
 type Props = {
   measurements: YokeMeasurements;
@@ -9,7 +13,11 @@ type Props = {
   onApply: (setup: YokeShortRows) => void;
 };
 
-function readPlan(measurements: YokeMeasurements, distances?: string[]) {
+function readPlan(
+  measurements: YokeMeasurements,
+  distances?: string[],
+  suggest = false,
+) {
   try {
     return {
       plan: planYokeShortRows(
@@ -20,7 +28,9 @@ function readPlan(measurements: YokeMeasurements, distances?: string[]) {
                 value.trim() === "" ? NaN : Number(value),
               ),
             }
-          : undefined,
+          : suggest
+            ? suggestYokeShortRows(measurements)
+            : undefined,
       ),
       error: "",
     };
@@ -36,11 +46,13 @@ function readPlan(measurements: YokeMeasurements, distances?: string[]) {
 }
 
 export function YokeShortRowPlanner({ measurements, setup, onApply }: Props) {
-  const suggested = readPlan(measurements);
+  const suggested = readPlan(measurements, undefined, true);
+  const implicit = setup ? null : readPlan(measurements).plan;
   const target = calculateYokeTargets(measurements);
   const initial =
-    (setup?.distances ?? suggested.plan?.distances)?.map(String) ??
-    Array<string>(Math.min(200, target.shortRowPairs)).fill("");
+    (setup?.distances ?? implicit?.distances ?? suggested.plan?.distances)?.map(
+      String,
+    ) ?? Array<string>(Math.min(200, target.shortRowPairs)).fill("");
   const [distances, setDistances] = useState(() => initial);
   const { plan, error } = readPlan(measurements, distances);
   const changed = JSON.stringify(distances) !== JSON.stringify(initial);
@@ -66,9 +78,10 @@ export function YokeShortRowPlanner({ measurements, setup, onApply }: Props) {
               <p>
                 Each distance is measured from centre back and includes the last
                 stitch worked before turning. The same distance is used on both
-                sides. Suggested turns widen from approximately 60% to 80% of
-                the neck stitches. Enter decreasing distances for narrowing
-                rows.
+                sides. Suggested turns start about a quarter to a third of the
+                way around from centre back and leave the centre front clear.
+                With more pairs, the earlier turns may be closer together. Enter
+                decreasing distances for narrowing rows.
               </p>
               {suggested.error ? (
                 <p className="yoke-hint">{suggested.error}</p>

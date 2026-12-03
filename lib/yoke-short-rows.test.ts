@@ -4,7 +4,7 @@ import {
   defaultYokeMeasurements as defaults,
   convertYokeUnits,
 } from "./yoke-plan";
-import { planYokeShortRows } from "./yoke-short-rows";
+import { planYokeShortRows, suggestYokeShortRows } from "./yoke-short-rows";
 import {
   createYokeProject,
   serializeYokeProject,
@@ -53,6 +53,31 @@ test("German double stitches are slipped, not counted again in the following wor
     assert.equal(worked.get(0), distances.length * 2);
     assert.equal(worked.get(-1), distances.length * 2);
   }
+});
+
+test("suggested turns start earlier for more pairs and put the tighter gaps first", () => {
+  assert.deepEqual(suggestYokeShortRows(defaults).distances, [25, 29, 33]);
+  const five = { ...defaults, backRise: 10 / 2.8 };
+  assert.throws(() => planYokeShortRows(five));
+  assert.deepEqual(suggestYokeShortRows(five).distances, [22, 25, 28, 31, 34]);
+  const six = { ...defaults, backRise: 12 / 2.8 };
+  const suggestion = suggestYokeShortRows(six);
+  assert.deepEqual(suggestion.distances, [21, 23, 25, 28, 31, 34]);
+  const plan = planYokeShortRows(six, suggestion);
+  assert.equal(plan.extraRows, 12);
+  assert.equal(plan.frontUntouched, 16);
+  assert.deepEqual(
+    suggestYokeShortRows(convertYokeUnits(six, "in")),
+    suggestion,
+  );
+  assert.deepEqual(
+    suggestYokeShortRows({ ...defaults, backRise: 0 }).distances,
+    [],
+  );
+  assert.throws(
+    () => suggestYokeShortRows({ ...defaults, backRise: 7 }),
+    /too crowded/,
+  );
 });
 
 test("short rows can be omitted, survive unit conversion and reject impossible spans", () => {

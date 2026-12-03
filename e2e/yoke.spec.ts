@@ -170,6 +170,9 @@ test("short-row turns validate, save, undo and reload without changing chart sti
   expect((await saved(page)).shortRows?.distances).toEqual([18, 30, 34]);
   await panel.getByRole("button", { name: "Use suggested turns" }).click();
   await expect(page.getByLabel("Pair 1: stitches each side")).toHaveValue("25");
+  await expect(page.getByLabel("Pair 2: stitches each side")).toHaveValue("29");
+  await expect(page.getByLabel("Pair 3: stitches each side")).toHaveValue("33");
+  expect((await saved(page)).shortRows?.distances).toEqual([18, 30, 34]);
 });
 
 test("narrowing turn edits survive reload and appear inside the whole-yoke neckline", async ({
