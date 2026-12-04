@@ -31,6 +31,7 @@ export const chartDocumentSchema = z
         repeats: z.number().int().min(1).max(24),
         trimRounds: z.number().int().min(1).max(100),
         footLength: z.number().min(10).max(40),
+        toeRounds: dimension(MAX_CHART_ROWS).optional(),
         footColourwork: z.boolean().optional(),
         footChartRows: dimension(MAX_CHART_ROWS).optional(),
         heel: z.enum(sockHeels),

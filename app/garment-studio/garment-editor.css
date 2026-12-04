@@ -17,6 +17,21 @@
   padding: 7px 9px;
   color: var(--ink);
 }
+.garment-setup .garment-fields .sock-suggested-toe {
+  display: inline-flex;
+  align-items: center;
+  align-self: end;
+  justify-self: start;
+  gap: 7px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.sock-suggested-toe input {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin: 0;
+}
 .garment-setup .garment-fields input:not([type="checkbox"]),
 .garment-setup .garment-fields select,
 .garment-chart-note select,

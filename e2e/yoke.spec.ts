@@ -242,25 +242,25 @@ test("narrowing turn edits survive reload and appear inside the whole-yoke neckl
 test("a height outside the suggested spread still allows custom turn entry", async ({
   page,
 }) => {
-  await page.getByLabel("Extra back-neck height", { exact: true }).fill("4");
+  await page.getByLabel("Extra back-neck height", { exact: true }).fill("6");
   await page
     .getByRole("button", { name: "Calculate targets", exact: true })
     .click();
   await page
     .getByRole("button", { name: "Apply plan to drawing", exact: true })
     .click();
-  await expect(page.getByLabel("Pair 6: stitches each side")).toBeVisible();
+  await expect(page.getByLabel("Pair 8: stitches each side")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Use suggested turns" }),
   ).toBeDisabled();
-  for (const [i, value] of [10, 14, 18, 22, 26, 30].entries())
+  for (const [i, value] of [10, 14, 18, 22, 26, 30, 34, 38].entries())
     await page
       .getByLabel(`Pair ${i + 1}: stitches each side`)
       .fill(String(value));
   await page.getByRole("button", { name: "Save short-row setup" }).click();
   await expect
     .poll(async () => (await saved(page)).shortRows?.distances)
-    .toEqual([10, 14, 18, 22, 26, 30]);
+    .toEqual([10, 14, 18, 22, 26, 30, 34, 38]);
 });
 
 test("finished measurement mode preserves size, avoids double ease and survives reload", async ({

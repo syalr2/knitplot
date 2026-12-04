@@ -90,6 +90,48 @@ test("the production menu opens Sock Studio and keeps Hat Studio private", async
   ).toBeVisible();
 });
 
+test("sock stitch-count mode takes foot rounds including the toe, not centimetres", async ({
+  page,
+}) => {
+  await page.goto("/?studio=sock");
+  const plan = page.getByRole("dialog", { name: "Plan your socks" });
+  const length = plan.getByLabel("Finished foot length (cm, including toe)");
+  const counts = plan.getByRole("switch", { name: "Enter stitch counts" });
+  const foot = plan.getByLabel("Foot rounds (including toe)");
+  await expect(length).toHaveValue("24");
+  await counts.check();
+  await expect(length).toHaveCount(0);
+  await expect(foot).toHaveValue("106");
+  await plan.getByLabel("Cast-on stitches").fill("64");
+  await foot.fill("100");
+  await plan.getByLabel("Rounds per 10 cm").fill("40");
+  await expect(foot).toHaveValue("100");
+  await expect(plan.getByText(/25.0 cm heel to tip/)).toBeVisible();
+  await counts.uncheck();
+  await expect(length).toHaveValue("25");
+  await counts.check();
+  await expect(foot).toHaveValue("100");
+  await plan.getByLabel("Use suggested toe rounds").uncheck();
+  await plan.getByLabel("Toe rounds", { exact: true }).fill("21");
+  await expect(
+    plan.getByText(/79 rounds before the toe \+ 21 toe rounds/),
+  ).toBeVisible();
+  await plan.getByLabel("Foot colourwork").selectOption("separate");
+  await plan.getByRole("button", { name: "Open chart" }).click();
+  await expect(plan).toHaveCount(0);
+  await expect(
+    page.getByText("Foot chart", { exact: true }).first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Edit sock plan" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit sock plan" });
+  await expect(edit.getByLabel("Foot rounds (including toe)")).toHaveValue(
+    "100",
+  );
+  await expect(
+    edit.getByText(/79 rounds before the toe \+ 21 toe rounds/),
+  ).toBeVisible();
+});
+
 test("colour picks and gauge or plan changes can be undone and redone across chart types", async ({
   page,
 }) => {

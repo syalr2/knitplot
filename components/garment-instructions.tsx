@@ -53,6 +53,7 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
             cuffRounds: settings.trimRounds,
             legRounds: bodyRows,
             footLength: settings.footLength,
+            toeRounds: settings.toeRounds,
             chartRows: bodyRows,
             heel: settings.heel,
             footColourwork: settings.footColourwork,

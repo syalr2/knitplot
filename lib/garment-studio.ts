@@ -3,6 +3,7 @@ import {
   createCells,
   copyStitchCellColors,
   defaultDocument,
+  MAX_CHART_ROWS,
   MAX_CHART_STITCHES,
   resizeCellsCentered,
   resizeStitchActionsCentered,
@@ -28,6 +29,7 @@ export type GarmentSettings = {
   repeats: number;
   trimRounds: number;
   footLength: number;
+  toeRounds?: number;
   footColourwork?: boolean;
   footChartRows?: number;
   heel: Heel;
@@ -112,15 +114,43 @@ export function updateSockChartPart(
   };
 }
 
-export function plannedSockFootRows(
+function sockHeelLengthAllowance(stitches: number, heel: Heel) {
+  return heel === "forethought" ? sockShaping(stitches).wedgeRounds : 0;
+}
+
+export function sockFootRoundsIncludingToe(
   stitches: number,
   footLength: number,
   rowGauge: number,
   heel: Heel,
 ) {
-  return Math.round(
-    (footLength * rowGauge) / 10 -
-      sockShaping(stitches).wedgeRounds * (heel === "forethought" ? 2 : 1),
+  return (
+    Math.round((footLength * rowGauge) / 10) -
+    sockHeelLengthAllowance(stitches, heel)
+  );
+}
+
+export function sockFootLengthFromRounds(
+  stitches: number,
+  footRounds: number,
+  rowGauge: number,
+  heel: Heel,
+) {
+  return (
+    ((footRounds + sockHeelLengthAllowance(stitches, heel)) * 10) / rowGauge
+  );
+}
+
+export function plannedSockFootRows(
+  stitches: number,
+  footLength: number,
+  rowGauge: number,
+  heel: Heel,
+  toeRounds?: number,
+) {
+  return (
+    sockFootRoundsIncludingToe(stitches, footLength, rowGauge, heel) -
+    sockToeSchedule(stitches, toeRounds).rounds
   );
 }
 
@@ -149,15 +179,25 @@ export function sockPlanTrimsArtwork(
   width: number,
   height: number,
   footRows = 0,
+  verticalAnchor: "center" | "end" = "center",
 ): boolean {
   if (sockPartRows(chart))
     return (
       sockPlanTrimsArtwork(sockChartPart(chart, "leg"), width, height) ||
-      sockPlanTrimsArtwork(sockChartPart(chart, "foot"), width, footRows)
+      sockPlanTrimsArtwork(
+        sockChartPart(chart, "foot"),
+        width,
+        footRows,
+        0,
+        "end",
+      )
     );
   if (width >= chart.width && height >= chart.height) return false;
   const left = -Math.floor((width - chart.width) / 2);
-  const top = -Math.floor((height - chart.height) / 2);
+  const top =
+    verticalAnchor === "end"
+      ? chart.height - height
+      : -Math.floor((height - chart.height) / 2);
   const main = chart.palette[0].id;
   return chart.cells.some((row, y) =>
     row.some(
@@ -182,6 +222,7 @@ export function reviseSockChart(chart: ChartDocument, draft: ChartDocument) {
     chart.height !== height ||
     oldFootRows !== footRows;
   const resizePart = (part: SockChartPart, rows: number) => {
+    const verticalAnchor = part === "foot" ? "end" : "center";
     const from =
       part === "foot" && !oldFootRows
         ? sockChartPart(draft, "foot")
@@ -190,7 +231,13 @@ export function reviseSockChart(chart: ChartDocument, draft: ChartDocument) {
       cells:
         part === "foot" && !oldFootRows
           ? createCells(width, rows, chart.palette[0].id)
-          : resizeCellsCentered(from.cells, width, rows, chart.palette[0].id),
+          : resizeCellsCentered(
+              from.cells,
+              width,
+              rows,
+              chart.palette[0].id,
+              verticalAnchor,
+            ),
       actions:
         resizeStitchActionsCentered(
           from.stitchActions,
@@ -198,12 +245,14 @@ export function reviseSockChart(chart: ChartDocument, draft: ChartDocument) {
           from.height,
           width,
           rows,
+          verticalAnchor,
         ) ?? knitRows(width, rows),
       colours: resizeCellsCentered(
         copyStitchCellColors(from),
         width,
         rows,
         null,
+        verticalAnchor,
       ),
     };
   };
@@ -481,10 +530,39 @@ export function sockShaping(stitches: number) {
   };
 }
 
-export function sockToeStitchesAfterRounds(stitches: number, rounds: number) {
-  const { decreaseRounds } = sockShaping(stitches);
+export function sockToeSchedule(stitches: number, requested?: number) {
+  const { decreaseRounds, wedgeRounds, toeEnd } = sockShaping(stitches);
+  const min = decreaseRounds;
+  const max = MAX_CHART_ROWS;
+  const rounds = requested ?? wedgeRounds;
+  const valid = Number.isInteger(rounds) && rounds >= min && rounds <= max;
+  const actual = valid ? rounds : wedgeRounds;
+  const decreases = Array.from({ length: decreaseRounds }, (_, i) =>
+    decreaseRounds === 1
+      ? 1
+      : 1 + Math.round((i * (actual - 1)) / (decreaseRounds - 1)),
+  );
+  return {
+    rounds: actual,
+    decreases,
+    toeEnd,
+    min,
+    max,
+    valid,
+    suggested: wedgeRounds,
+  };
+}
+
+export function sockToeStitchesAfterRounds(
+  stitches: number,
+  rounds: number,
+  requested?: number,
+) {
   return (
-    stitches - 4 * Math.min(decreaseRounds, Math.max(0, Math.ceil(rounds / 2)))
+    stitches -
+    4 *
+      sockToeSchedule(stitches, requested).decreases.filter((i) => i <= rounds)
+        .length
   );
 }
 
@@ -564,6 +642,7 @@ export function sockInstructions(settings: {
   cuffColour?: string;
   heelColour?: string;
   toeColour?: string;
+  toeRounds?: number;
 }): { sections: PatternSection[]; error?: string } {
   const {
     stitches,
@@ -576,11 +655,15 @@ export function sockInstructions(settings: {
     heel,
   } = settings;
   const s = sockShaping(stitches);
-  const wedge = `Divide the stitches equally into two halves. On a decrease round work (k1, ssk, knit to 3 stitches before the end of the half, k2tog, k1) on each half. Work ${s.decreaseRounds} decrease rounds with one plain round between them, ending on a decrease round. Graft the remaining ${s.toeEnd} stitches (${s.toeEnd / 2} on each needle) with Kitchener stitch.`;
-  const toeLength = (10 * s.wedgeRounds) / rowGauge;
+  const toe = sockToeSchedule(stitches, settings.toeRounds);
+  const wedge = (schedule: ReturnType<typeof sockToeSchedule>) =>
+    `Divide the stitches equally into two halves. On a decrease round work (k1, ssk, knit to 3 stitches before the end of the half, k2tog, k1) on each half. ${schedule.rounds === schedule.suggested ? `Work ${s.decreaseRounds} decrease rounds with one plain round between them, ending on a decrease round.` : `Decrease on rounds ${schedule.decreases.join(", ")}; knit all other rounds plain.`} Graft the remaining ${s.toeEnd} stitches (${s.toeEnd / 2} on each needle) with Kitchener stitch.`;
+  const toeLength = (10 * toe.rounds) / rowGauge;
   const beforeToeDistance = Math.max(
     0,
-    footLength - toeLength * (heel === "forethought" ? 2 : 1),
+    footLength -
+      toeLength -
+      (heel === "forethought" ? (10 * s.wedgeRounds) / rowGauge : 0),
   ).toFixed(1);
   const cuffColour = settings.cuffColour ?? "the main colour";
   const heelColour = settings.heelColour ?? "main colour";
@@ -633,13 +716,13 @@ export function sockInstructions(settings: {
     },
     {
       title: "Toe",
-      text: `${settings.toeColour ? `Switch to ${toeColour}. ` : ""}Shape the wedge toe over ${s.wedgeRounds} rounds. ${wedge}`,
+      text: `${settings.toeColour ? `Switch to ${toeColour}. ` : ""}Shape the wedge toe over ${toe.rounds} rounds. ${wedge(toe)}`,
     },
   );
   if (heel === "forethought") {
     sections.push({
       title: "Finish the heel",
-      text: `Place the ${s.half} stitches above and the ${s.half} stitches below the waste yarn onto two needles before removing it. Join ${heelColour}. Pick up and knit one additional stitch at each end of each half. On the next round work k2tog at the start and ssk at the end of each half to return to ${stitches} stitches. Then shape the heel as follows: ${wedge}`,
+      text: `Place the ${s.half} stitches above and the ${s.half} stitches below the waste yarn onto two needles before removing it. Join ${heelColour}. Pick up and knit one additional stitch at each end of each half. On the next round work k2tog at the start and ssk at the end of each half to return to ${stitches} stitches. Then shape the heel as follows: ${wedge(sockToeSchedule(stitches))}`,
     });
   }
   sections.push({
@@ -651,9 +734,17 @@ export function sockInstructions(settings: {
     error:
       chartRows > legRounds
         ? "The chart is taller than the leg. Add leg length or reduce chart rounds."
-        : footLength <= toeLength * (heel === "forethought" ? 2 : 1)
-          ? "The foot is too short for the planned shaping. Check foot length and round gauge."
-          : undefined,
+        : !toe.valid
+          ? `Choose ${toe.min} to ${toe.max} toe rounds for this stitch count.`
+          : plannedSockFootRows(
+                stitches,
+                footLength,
+                rowGauge,
+                heel,
+                settings.toeRounds,
+              ) < 1
+            ? "The foot is too short for the planned shaping. Check foot length and round gauge."
+            : undefined,
   };
 }
 

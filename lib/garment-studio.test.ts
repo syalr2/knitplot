@@ -17,9 +17,12 @@ import {
   reviseSockChart,
   sockInstructions,
   sockChartPart,
+  sockFootLengthFromRounds,
+  sockFootRoundsIncludingToe,
   sockPlanTrimsArtwork,
   sockShaping,
   sockToeStitchesAfterRounds,
+  sockToeSchedule,
   updateSockChartPart,
 } from "./garment-studio";
 import { paintYarnCells } from "./chart";
@@ -27,8 +30,10 @@ import {
   hatCrownProfile,
   sockHeelPatch,
   sockPreviewGeometry,
+  fitSockPreviewRounds,
 } from "./garment-photo";
 import { createSockStitchLayout } from "./sock-stitch-layout";
+import { shortRowHeelTurnTip } from "./sock-flat-lay";
 
 test("replanning a sock pads or crops without scaling chart stitches", () => {
   const plan = {
@@ -127,7 +132,7 @@ test("separate foot chart shares the document but preserves independent rows thr
   );
   assert.deepEqual(sockChartPart(resized, "leg").cells, leg.cells);
   assert.equal(
-    sockChartPart(resized, "foot").cells[footChartRows][0],
+    sockChartPart(resized, "foot").cells[footChartRows + 1][0],
     "accent",
   );
   const instructions = sockInstructions({
@@ -149,6 +154,134 @@ test("separate foot chart shares the document but preserves independent rows thr
     instructions.sections.find(({ title }) => title === "Leg")?.text ?? "",
     /After the cuff and a few rounds of the leg colourwork, try pulling the sock over your heel/,
   );
+});
+
+test("toe allowance agrees across the foot chart, toe shaping, saved plan and fit preview", () => {
+  const plan = {
+    kind: "sock" as const,
+    repeats: 8,
+    trimRounds: 14,
+    footLength: 24,
+    heel: "short-row" as const,
+    brim: "none" as const,
+    brimYarn: "accent",
+    toeRounds: 19,
+  };
+  assert.equal(sockToeSchedule(64).rounds, 23);
+  assert.equal(plannedSockFootRows(64, 24, 44, "short-row", 19), 87);
+  assert.equal(plannedSockFootRows(64, 24, 44, "forethought", 19), 64);
+  const schedule = sockToeSchedule(64, 19);
+  assert.equal(schedule.decreases.length, 12);
+  assert.equal(schedule.decreases.at(-1), 19);
+  assert.equal(sockToeStitchesAfterRounds(64, 19, 19), 16);
+  assert.equal(sockToeSchedule(64, 11).valid, false);
+  const doc = createGarmentChart({ ...plan, footChartRows: 87 }, 8, 96, 32, 44);
+  const restored = readChartDocument(JSON.parse(JSON.stringify(doc)));
+  assert.equal(restored.garment?.toeRounds, 19);
+  const geometry = fitSockPreviewRounds(garmentChartLayout(restored)!, 87);
+  assert.equal(geometry.toeRound - geometry.stitchLayout.firstFoot, 87);
+  assert.ok(
+    Math.abs(geometry.joinedInstep.toeStartRound - geometry.toeRound) < 0.001,
+  );
+  const { sock, joinedInstep } = geometry;
+  const cos = 1 / Math.hypot(1, 1.15);
+  const sin = 1.15 * cos;
+  const at = (distance: number) =>
+    sock.project(210 + distance * cos, 284 + distance * sin);
+  const [toeX, toeY] = at(176);
+  const [tipX, tipY] = at(249);
+  assert.ok(
+    Math.abs(joinedInstep.frame(tipX, tipY).round - geometry.toeRound - 19) <
+      0.001,
+  );
+  const fromToe = (rounds: number) =>
+    joinedInstep.frame(
+      toeX - rounds * joinedInstep.rowPitch * cos,
+      toeY - rounds * joinedInstep.rowPitch * sin,
+    ).round;
+  const gaps = [10, 18, 24, 30].map(
+    (round) => fromToe(round) - fromToe(round + 1),
+  );
+  assert.ok(gaps.every((gap) => gap > 0 && gap < 1.2));
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.01);
+  const instructions = sockInstructions({
+    ...plan,
+    footChartRows: 87,
+    stitches: 64,
+    rowGauge: 44,
+    cuffRounds: 14,
+    legRounds: 96,
+    chartRows: 96,
+  });
+  assert.ok(
+    instructions.sections.some(
+      ({ title, text }) => title === "Toe" && text.includes("19 rounds"),
+    ),
+  );
+  assert.ok(
+    instructions.sections.some(
+      ({ title, text }) => title === "Foot" && text.includes("round 87"),
+    ),
+  );
+});
+
+test("sock preview holds the heel-to-tip measurement independently of stored rounds", () => {
+  const cos = 1 / Math.hypot(1, 1.15);
+  const sin = 1.15 * cos;
+  for (const [stitches, gauge, rowGauge, leg, length] of [
+    [56, 32, 44, 66, 24],
+    [64, 32, 44, 16, 24],
+    [48, 24, 34, 51, 28],
+  ]) {
+    const plan = {
+      kind: "sock" as const,
+      repeats: 4,
+      trimRounds: 12,
+      footLength: length,
+      heel: "short-row" as const,
+      brim: "none" as const,
+      brimYarn: "accent",
+    };
+    const chart = createGarmentChart(plan, stitches / 4, leg, gauge, rowGauge);
+    const layout = garmentChartLayout(chart)!;
+    const suggested = fitSockPreviewRounds(layout, 0);
+    const older = fitSockPreviewRounds(layout, suggested.footRounds + 15);
+    const customToe = fitSockPreviewRounds(
+      { ...layout, settings: { ...plan, toeRounds: suggested.toe.rounds + 4 } },
+      0,
+    );
+    for (const fitted of [suggested, older, customToe]) {
+      const [hx, hy] = fitted.sock.project(
+        shortRowHeelTurnTip.x,
+        shortRowHeelTurnTip.y,
+      );
+      const [tx, ty] = fitted.sock.project(210 + 249 * cos, 284 + 249 * sin);
+      const span = (tx - hx) * cos + (ty - hy) * sin;
+      const measured = span / fitted.unitsPerCm;
+      assert.ok(Math.abs(measured - length) < 1e-8);
+      if (stitches === 56) {
+        // The reference-style flat lay should not read as a long, thin tube.
+        assert.ok(span / fitted.sock.footWidth < 2.5);
+        assert.ok(fitted.sock.footWidth / fitted.sock.legWidth > 0.98);
+      }
+      assert.ok(
+        Math.abs(fitted.joinedInstep.toeStartRound - fitted.toeRound) < 1e-8,
+      );
+    }
+    assert.equal(suggested.sock.path, older.sock.path);
+    assert.ok(customToe.sock.footScale < suggested.sock.footScale);
+  }
+});
+
+test("entered foot rounds include the toe but not separately worked heels", () => {
+  for (const heel of ["short-row", "forethought", "flap"] as const) {
+    const length = sockFootLengthFromRounds(64, 100, 44, heel);
+    assert.equal(sockFootRoundsIncludingToe(64, length, 44, heel), 100);
+    assert.equal(plannedSockFootRows(64, length, 44, heel, 21), 79);
+    assert.equal(plannedSockFootRows(64, length, 44, heel, 23), 77);
+  }
+  assert.equal(sockFootLengthFromRounds(64, 100, 40, "short-row"), 25);
+  assert.ok(sockFootLengthFromRounds(64, 100, 40, "forethought") > 25);
 });
 
 test("numbered rows and columns follow the same instep stitches through pickups and decreases", () => {
@@ -207,8 +340,40 @@ test("the afterthought uses the short-row silhouette, while a flap has its own",
   const afterthought = sockPreviewGeometry(18, 24, 20, "forethought");
   assert.notEqual(short.path, flap.path);
   assert.equal(afterthought.path, short.path);
-  assert.equal(flap.footWidth, short.footWidth);
+  assert.equal(afterthought.footWidth, short.footWidth);
+  assert.equal(flap.footWidth, 123);
   assert.equal(flap.legWidth, short.legWidth);
+});
+
+test("the short-row heel meets the sole without a tangent kink at different foot lengths", () => {
+  const cos = 1 / Math.hypot(1, 1.15);
+  const sin = 1.15 * cos;
+  for (const footScale of [0.6, 1.2, 2]) {
+    const g = sockPreviewGeometry(18, 24, 20, "short-row", {
+      footScale,
+      toeScale: 0.9,
+    });
+    const halfWidth = g.footWidth / 2;
+    const [joinX, joinY] = g.project(
+      210 + 79 * cos - halfWidth * sin,
+      284 + 79 * sin + halfWidth * cos,
+    );
+    const curves = Array.from(g.path.matchAll(/C([^A-Z]+)/g), ([, points]) =>
+      points.trim().split(/\s+/).map(Number),
+    );
+    const i = curves.findIndex(
+      ([, , , , x, y]) => Math.hypot(x - joinX, y - joinY) < 1e-8,
+    );
+    assert.ok(i >= 0);
+    for (const index of [i, i + 1]) {
+      const [, , x0, y0, x, y] = curves[index];
+      const [x1, y1] = curves[index + 1];
+      const a = [x - x0, y - y0];
+      const b = [x1 - x, y1 - y];
+      assert.ok(Math.abs(a[0] * b[1] - a[1] * b[0]) < 1e-8);
+      assert.ok(a[0] * b[0] + a[1] * b[1] > 0);
+    }
+  }
 });
 
 test("new sock designs offer short-row and afterthought heels only", () => {

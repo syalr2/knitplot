@@ -581,11 +581,15 @@ export function resizeCellsCentered<T>(
   width: number,
   height: number,
   backgroundId: T,
+  verticalAnchor: "center" | "end" = "center",
 ) {
   const oldHeight = cells.length;
   const oldWidth = cells[0]?.length ?? 0;
   const offsetX = Math.floor((width - oldWidth) / 2);
-  const offsetY = Math.floor((height - oldHeight) / 2);
+  const offsetY =
+    verticalAnchor === "end"
+      ? height - oldHeight
+      : Math.floor((height - oldHeight) / 2);
 
   return Array.from({ length: height }, (_, row) =>
     Array.from(
@@ -601,10 +605,14 @@ export function resizeStitchActionsCentered(
   oldHeight: number,
   width: number,
   height: number,
+  verticalAnchor: "center" | "end" = "center",
 ) {
   if (!actions) return undefined;
   const offsetX = Math.floor((width - oldWidth) / 2);
-  const offsetY = Math.floor((height - oldHeight) / 2);
+  const offsetY =
+    verticalAnchor === "end"
+      ? height - oldHeight
+      : Math.floor((height - oldHeight) / 2);
   return Array.from({ length: height }, (_, row) =>
     Array.from(
       { length: width },
