@@ -93,13 +93,14 @@ test("drawing shortcuts preserve the selection mode and sample yarn without pain
 test("keyboard can zoom, nudge five cells, erase yarn without cutting, and open Help", async ({
   page,
 }) => {
-  await expect(page.getByLabel("Chart zoom")).toContainText("100%");
+  const zoom = page.getByRole("group", { name: "Chart zoom", exact: true });
+  await expect(zoom).toContainText("100%");
   await page.keyboard.press("=");
   await page.keyboard.press("=");
   await page.keyboard.press("-");
-  await expect(page.getByLabel("Chart zoom")).toContainText("150%");
+  await expect(zoom).toContainText("150%");
   await page.keyboard.press("0");
-  await expect(page.getByLabel("Chart zoom")).toContainText("100%");
+  await expect(zoom).toContainText("100%");
   await select(page, 0, 19);
   await page.keyboard.press("Control+c");
   await page.keyboard.press("Shift+ArrowRight");

@@ -225,6 +225,23 @@ test("colour picks and gauge or plan changes can be undone and redone across cha
       await redo.click();
       await expect(heel.locator("option:checked")).toHaveText("#5577AA");
       await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
+    } else if (document.garment?.kind === "hat") {
+      const editPlan = page.getByRole("button", { name: "Edit hat plan" });
+      const plan = page.getByRole("dialog", { name: "Edit hat plan" });
+      const gauge = plan.getByLabel("Stitches per 10 cm");
+      await editPlan.click();
+      await expect(gauge).toHaveValue("22");
+      await gauge.fill("24");
+      await plan.getByRole("button", { name: "Apply hat plan" }).click();
+      await expect(plan).toHaveCount(0);
+      await undo.click();
+      await editPlan.click();
+      await expect(gauge).toHaveValue("22");
+      await plan.getByRole("button", { name: "Cancel", exact: true }).click();
+      await redo.click();
+      await editPlan.click();
+      await expect(gauge).toHaveValue("24");
+      await plan.getByRole("button", { name: "Cancel", exact: true }).click();
     } else {
       const gauge = page.locator(".gauge-settings");
       const stitches = gauge.getByRole("spinbutton", {
