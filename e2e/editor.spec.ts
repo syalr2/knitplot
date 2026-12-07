@@ -66,17 +66,15 @@ test("a new circular yoke saves adaptive short-row turns without a manual edit",
     .toEqual([22, 25, 28, 31, 34]);
 });
 
-test("the production menu opens Sock Studio and keeps Hat Studio private", async ({
+test("the production menu opens Sock Studio and Hat Studio", async ({
   page,
-  request,
 }) => {
-  await page.goto("/?studio=hat");
-  await expect(page.getByRole("dialog", { name: "Plan your hat" })).toHaveCount(
-    0,
-  );
-  expect((await request.get("/garment-studio/hats")).status()).toBe(404);
+  await page.goto("/garment-studio/hats");
+  const hat = page.getByRole("dialog", { name: "Plan your hat" });
+  await expect(hat).toBeVisible();
+  await hat.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "+ New chart" }).click();
-  await expect(page.getByRole("button", { name: "Hat studio" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Hat studio" })).toBeVisible();
   await page.getByRole("button", { name: "Sock studio" }).click();
   const plan = page.getByRole("dialog", { name: "Plan your socks" });
   await expect(plan).toBeVisible();
@@ -113,15 +111,23 @@ test("sock stitch-count mode takes foot rounds including the toe, not centimetre
   await expect(foot).toHaveValue("100");
   await plan.getByLabel("Use suggested toe rounds").uncheck();
   await plan.getByLabel("Toe rounds", { exact: true }).fill("21");
-  await expect(plan.getByText(/79 rounds before the toe \+ 21 toe rounds/)).toBeVisible();
+  await expect(
+    plan.getByText(/79 rounds before the toe \+ 21 toe rounds/),
+  ).toBeVisible();
   await plan.getByLabel("Foot colourwork").selectOption("separate");
   await plan.getByRole("button", { name: "Open chart" }).click();
   await expect(plan).toHaveCount(0);
-  await expect(page.getByText("Foot chart", { exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByText("Foot chart", { exact: true }).first(),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Edit sock plan" }).click();
   const edit = page.getByRole("dialog", { name: "Edit sock plan" });
-  await expect(edit.getByLabel("Foot rounds (including toe)")).toHaveValue("100");
-  await expect(edit.getByText(/79 rounds before the toe \+ 21 toe rounds/)).toBeVisible();
+  await expect(edit.getByLabel("Foot rounds (including toe)")).toHaveValue(
+    "100",
+  );
+  await expect(
+    edit.getByText(/79 rounds before the toe \+ 21 toe rounds/),
+  ).toBeVisible();
 });
 
 test("colour picks and gauge or plan changes can be undone and redone across chart types", async ({

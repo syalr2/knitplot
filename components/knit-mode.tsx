@@ -296,7 +296,11 @@ export function KnitMode({
     aspect;
   const marker =
     MARKERS.find((choice) => choice.id === progress.markerStyle) ?? MARKERS[1];
-  const sequence = rowSequence(activeDocument, orderedRowSteps, showShapingYarn);
+  const sequence = rowSequence(
+    activeDocument,
+    orderedRowSteps,
+    showShapingYarn,
+  );
   const workSection = workIndex(row, section);
   const position = { row, section: workSection, stitch };
   const nextYokeStep =
@@ -1176,14 +1180,16 @@ export function KnitMode({
                   : "Work the short-row heel before starting the foot chart."}
             </p>
           )}
-          {hatCrownStart && hatCrownStart.offset > 0 && row === hatCrownStart.round && (
-            <p className="knit-short-row-prelude">
-              Before Crown Round 1, knit {hatCrownStart.offset}{" "}
-              {hatCrownStart.offset === 1 ? "stitch" : "stitches"} in MC and
-              move the beginning-of-round marker here. Start at the right edge
-              of the first chart section.
-            </p>
-          )}
+          {hatCrownStart &&
+            hatCrownStart.offset > 0 &&
+            row === hatCrownStart.round && (
+              <p className="knit-short-row-prelude">
+                Before Crown Round 1, knit {hatCrownStart.offset}{" "}
+                {hatCrownStart.offset === 1 ? "stitch" : "stitches"} in MC and
+                move the beginning-of-round marker here. Start at the right edge
+                of the first chart section.
+              </p>
+            )}
           {activeStep ? (
             <div
               className={`knit-current-step ${activeStep.action !== "knit" ? "shaping" : ""}`}

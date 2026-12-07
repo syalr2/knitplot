@@ -37,16 +37,27 @@ test("Knit Mode follows the shifted crown marker, including across chart section
     const count = hat.width * plan.repeats;
     hat.cells[0][hat.width - 1] = "ink";
     const colourwork = hatCrownChart(count, plan).map((row) =>
-      row.map(({ output }) => output % 13 === 0 ? "ink" : output % 11 === 0 ? "accent" : "background"),
+      row.map(({ output }) =>
+        output % 13 === 0 ? "ink" : output % 11 === 0 ? "accent" : "background",
+      ),
     );
     hat.garment!.crownColours = colourwork;
     const edit = hatUnifiedChart(hat)!;
     const before = structuredClone(edit.document);
     const knitted = hatKnitChart(edit);
     assert.deepEqual(knitted.crownStart, { round: 43, offset: 7 });
-    assert.deepEqual(knitted.document.cells.slice(edit.crownRows), before.cells.slice(edit.crownRows));
-    assert.deepEqual(knitted.document.stitchActions?.slice(edit.crownRows), before.stitchActions?.slice(edit.crownRows));
-    assert.deepEqual(knitted.document.stitchCellColors?.slice(edit.crownRows), before.stitchCellColors?.slice(edit.crownRows));
+    assert.deepEqual(
+      knitted.document.cells.slice(edit.crownRows),
+      before.cells.slice(edit.crownRows),
+    );
+    assert.deepEqual(
+      knitted.document.stitchActions?.slice(edit.crownRows),
+      before.stitchActions?.slice(edit.crownRows),
+    );
+    assert.deepEqual(
+      knitted.document.stitchCellColors?.slice(edit.crownRows),
+      before.stitchCellColors?.slice(edit.crownRows),
+    );
     const pages = knitChartPages(knitted.document, 50)!;
     const steps = (round: ReturnType<typeof rowStitchSteps>) =>
       round.map(({ action, colorId }) => [action, colorId]);
@@ -56,19 +67,40 @@ test("Knit Mode follows the shifted crown marker, including across chart section
       const expected = round.runs.flatMap(({ action, yarn, count }) =>
         Array.from({ length: count }, () => [action, yarn]),
       );
-      assert.deepEqual(steps(rowStitchSteps(knitted.document, number).reverse()), expected);
-      assert.deepEqual(steps([...pages].reverse().flatMap((page) => page.rows[number - 1].steps)), expected);
+      assert.deepEqual(
+        steps(rowStitchSteps(knitted.document, number).reverse()),
+        expected,
+      );
+      assert.deepEqual(
+        steps(
+          [...pages].reverse().flatMap((page) => page.rows[number - 1].steps),
+        ),
+        expected,
+      );
     }
-    assert.notDeepEqual(steps(rowStitchSteps(before, 43).reverse()), steps(rowStitchSteps(knitted.document, 43).reverse()));
+    assert.notDeepEqual(
+      steps(rowStitchSteps(before, 43).reverse()),
+      steps(rowStitchSteps(knitted.document, 43).reverse()),
+    );
     assert.deepEqual(edit.document, before);
   }
 });
 
 test("saved hat progress includes brim and crown rounds and the full circumference", () => {
-  const hat = createGarmentChart({ ...settings, crownStartOffset: 7 }, 64, 300, 22, 30);
+  const hat = createGarmentChart(
+    { ...settings, crownStartOffset: 7 },
+    64,
+    300,
+    22,
+    30,
+  );
   const tab = newChartTab(hat, "hat");
   const { document, crownStart } = hatKnitChart(hatUnifiedChart(hat)!);
-  for (const [row, stitch] of [[1, 256], [crownStart.round, 220], [document.height, 8]]) {
+  for (const [row, stitch] of [
+    [1, 256],
+    [crownStart.round, 220],
+    [document.height, 8],
+  ]) {
     tab.knitProgress = { ...tab.knitProgress, row, stitch };
     const { workspace } = readWorkspace(workspaceSave([tab], tab.id));
     assert.deepEqual(workspace.tabs[0].knitProgress, tab.knitProgress);
@@ -90,32 +122,67 @@ test("written crown rounds use the same operations as the chart and consume the 
         const chart = hatCrownChart(stitches, configured);
         const written = hatWrittenCrown(stitches, configured, "background");
         for (const [i, round] of written.entries()) {
-          const section = round.runs.flatMap(({ action, count }) => Array(count).fill(action));
-          assert.deepEqual(Array.from({ length: round.repeat }, () => section).flat(),
-            [...chart[i]].reverse().map(({ action }) => action));
+          const section = round.runs.flatMap(({ action, count }) =>
+            Array(count).fill(action),
+          );
+          assert.deepEqual(
+            Array.from({ length: round.repeat }, () => section).flat(),
+            [...chart[i]].reverse().map(({ action }) => action),
+          );
           assert.equal(section.length * round.repeat, round.after);
-          assert.equal(section.reduce((sum, action) => sum + (action === "cdd" ? 3 : action === "knit" ? 1 : 2), 0) * round.repeat, round.before);
-          if (crownStyle === "paired" && round.before !== round.after && i < written.length - 1) {
-            assert.deepEqual(section.filter((action) => action !== "knit"), ["ssk", "k2tog"]);
+          assert.equal(
+            section.reduce(
+              (sum, action) =>
+                sum + (action === "cdd" ? 3 : action === "knit" ? 1 : 2),
+              0,
+            ) * round.repeat,
+            round.before,
+          );
+          if (
+            crownStyle === "paired" &&
+            round.before !== round.after &&
+            i < written.length - 1
+          ) {
+            assert.deepEqual(
+              section.filter((action) => action !== "knit"),
+              ["ssk", "k2tog"],
+            );
           }
           if (crownStyle === "paired" && i === written.length - 1) {
-            assert.deepEqual(section, plan.terminal === 5 ? ["k2tog", "k2tog", "knit"] : ["k2tog", "k2tog"]);
+            assert.deepEqual(
+              section,
+              plan.terminal === 5
+                ? ["k2tog", "k2tog", "knit"]
+                : ["k2tog", "k2tog"],
+            );
           }
         }
-        if (custom) assert.equal(written.find(({ before, after }) => before !== after)?.number, 3);
+        if (custom)
+          assert.equal(
+            written.find(({ before, after }) => before !== after)?.number,
+            3,
+          );
       }
     }
   }
 });
 
 test("a crown decrease and its output yarn are written in knitting order", () => {
-  const spec = { ...settings, crownStyle: "paired" as const, crownStartOffset: 3 };
+  const spec = {
+    ...settings,
+    crownStyle: "paired" as const,
+    crownStartOffset: 3,
+  };
   const rounds = hatCrownChart(24, spec);
   const colours = rounds.map((row) => row.map(() => "background"));
   const start = [...rounds[0]].reverse();
   assert.equal(start[1].action, "ssk");
   colours[0][start[1].output] = "ink";
-  const [first] = hatWrittenCrown(24, { ...spec, crownColours: colours }, "background");
+  const [first] = hatWrittenCrown(
+    24,
+    { ...spec, crownColours: colours },
+    "background",
+  );
   assert.equal(first.repeat, 1);
   assert.deepEqual(first.runs.slice(0, 3), [
     { action: "knit", yarn: "background", count: 1 },

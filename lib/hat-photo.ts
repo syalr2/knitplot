@@ -1111,8 +1111,7 @@ export function renderHatPhoto(
       const contrast = swatchReliefContrast(...yarn);
       for (let channel = 0; channel < 3; channel++)
         output[i + channel] =
-          yarn[channel] *
-            (light + fibre * 0.0071 * (0.65 + 0.35 * contrast)) +
+          yarn[channel] * (light + fibre * 0.0071 * (0.65 + 0.35 * contrast)) +
           Math.max(0, fibre) * 0.19;
       output[i + 3] = alpha * 255;
     }

@@ -98,7 +98,12 @@ import { ChartShortcutsDialog } from "@/components/chart-shortcuts-dialog";
 import { SelectionResizeDialog } from "@/components/selection-resize-dialog";
 import { useFloatingPlacement } from "@/components/use-floating-placement";
 import { GarmentSetupDialog } from "@/components/garment-setup-dialog";
-import { hatKnitChart, hatUnifiedChart, moveHatDecrease, updateHatUnifiedChart } from "@/lib/hat-crown-chart";
+import {
+  hatKnitChart,
+  hatUnifiedChart,
+  moveHatDecrease,
+  updateHatUnifiedChart,
+} from "@/lib/hat-crown-chart";
 import { isTallNarrowChart } from "@/lib/compact-chart";
 import { GarmentKnitPreview } from "@/components/garment-knit-preview";
 import { GarmentInstructions } from "@/components/garment-instructions";
@@ -119,7 +124,6 @@ import {
 } from "@/lib/garment-studio";
 
 type RepeatStyle = "normal" | "mirrored";
-const hatStudioAvailable = process.env.NODE_ENV === "development";
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -174,11 +178,7 @@ export function ChartMaker({
   }, [hasPendingYokeStitches]);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   const document = activeTab.document;
-  // Preserve imported hat documents without exposing the unfinished studio.
-  const garment =
-    document.garment?.kind === "hat" && !hatStudioAvailable
-      ? undefined
-      : garmentChartLayout(document);
+  const garment = garmentChartLayout(document);
   const isSock = garment?.settings.kind === "sock";
   const isHat = garment?.settings.kind === "hat";
   const compactSock = compactSockChart(document);
@@ -245,13 +245,12 @@ export function ChartMaker({
     return () => resize.disconnect();
   }, [activeTabId, loaded, tabs.length]);
   const [newYokeOpen, setNewYokeOpen] = useState(false);
-  const [newGarment, setNewGarment] = useState<GarmentKind | undefined>(
-    initialGarment === "hat" && !hatStudioAvailable
-      ? undefined
-      : initialGarment,
-  );
+  const [newGarment, setNewGarment] = useState(initialGarment);
   const [editingSockTab, setEditingSockTab] = useState<string | null>(null);
-  const [moveDecrease, setMoveDecrease] = useState<{ tab: string; from?: number } | null>(null);
+  const [moveDecrease, setMoveDecrease] = useState<{
+    tab: string;
+    from?: number;
+  } | null>(null);
   const hatRepeatCount = garment?.settings.repeats ?? 1;
   const hatChartView = preview.hatChartView ?? "repeat";
   const hatRepeat = Math.min(preview.hatViewingRepeat ?? 0, hatRepeatCount - 1);
@@ -266,20 +265,17 @@ export function ChartMaker({
     () => (knitModeOpen && fullHatGrid ? hatKnitChart(fullHatGrid) : undefined),
     [knitModeOpen, fullHatGrid],
   );
-  const hatGrid = useMemo(
-    () => {
-      if (!isHat) return undefined;
-      return shownHatRepeat === undefined || hatRepeatCount === 1
-        ? fullHatGrid
-        : hatUnifiedChart(document, shownHatRepeat);
-    },
-    [document, fullHatGrid, isHat, shownHatRepeat, hatRepeatCount],
-  );
+  const hatGrid = useMemo(() => {
+    if (!isHat) return undefined;
+    return shownHatRepeat === undefined || hatRepeatCount === 1
+      ? fullHatGrid
+      : hatUnifiedChart(document, shownHatRepeat);
+  }, [document, fullHatGrid, isHat, shownHatRepeat, hatRepeatCount]);
   const compactDrawing =
     !isSock && isTallNarrowChart(hatGrid?.document ?? document);
   function studioDrawable(chart: ChartDocument, part: SockChartPart) {
     return (
-      (hatStudioAvailable && hatUnifiedChart(chart, shownHatRepeat)?.document) ||
+      hatUnifiedChart(chart, shownHatRepeat)?.document ||
       sockChartPart(chart, part)
     );
   }
@@ -288,7 +284,7 @@ export function ChartMaker({
     part: SockChartPart,
     update: (section: ChartDocument) => ChartDocument,
   ) {
-    return hatStudioAvailable && chart.garment?.kind === "hat"
+    return chart.garment?.kind === "hat"
       ? updateHatUnifiedChart(chart, update, shownHatRepeat, linkHatRepeats)
       : updateSockChartPart(chart, part, update);
   }
@@ -656,7 +652,8 @@ export function ChartMaker({
         crownStartOffset: settings.crownStartOffset,
         crownColours: settings.crownColours,
       });
-      const fitChanged = resized ||
+      const fitChanged =
+        resized ||
         restored.gaugeStitches !== document.gaugeStitches ||
         restored.gaugeRows !== document.gaugeRows ||
         restored.gaugeMeasure !== document.gaugeMeasure ||
@@ -666,8 +663,14 @@ export function ChartMaker({
         before.brim !== after.brim ||
         before.brimRib !== after.brimRib;
       if (fitChanged) {
-        setPreviewDocuments((current) => ({ ...current, [activeTabId]: restored }));
-      } else if (before.brimYarn !== after.brimYarn || JSON.stringify(crown(before)) !== JSON.stringify(crown(after))) {
+        setPreviewDocuments((current) => ({
+          ...current,
+          [activeTabId]: restored,
+        }));
+      } else if (
+        before.brimYarn !== after.brimYarn ||
+        JSON.stringify(crown(before)) !== JSON.stringify(crown(after))
+      ) {
         setPreviewDocuments((current) => {
           const rendered = current[activeTabId] ?? document;
           if (samePreviewFabric(rendered, document))
@@ -677,15 +680,21 @@ export function ChartMaker({
           const yarns = new Set(after.crownColours?.flat());
           const palette = [
             ...rendered.palette,
-            ...restored.palette.filter(({ id }) =>
-              yarns.has(id) && !rendered.palette.some((yarn) => yarn.id === id),
+            ...restored.palette.filter(
+              ({ id }) =>
+                yarns.has(id) &&
+                !rendered.palette.some((yarn) => yarn.id === id),
             ),
           ];
           return {
             ...current,
             [activeTabId]: {
               ...rendered,
-              garment: { ...rendered.garment, ...crown(after), brimYarn: after.brimYarn },
+              garment: {
+                ...rendered.garment,
+                ...crown(after),
+                brimYarn: after.brimYarn,
+              },
               palette,
             },
           };
@@ -1156,7 +1165,8 @@ export function ChartMaker({
       return;
     }
     if (
-      isSock || isHat ||
+      isSock ||
+      isHat ||
       document.width > MAX_CHART_ROWS ||
       document.height > MAX_CHART_STITCHES
     )
@@ -1803,65 +1813,69 @@ export function ChartMaker({
             )}
           </div>
           <div className="utility-actions">
-          <ExportTools
-            tabId={activeTabId}
-            document={document}
-            imageDocument={fullHatGrid?.document}
-            previewCanvasRef={previewCanvasRef}
-            onOpenProject={openProject}
-            accountsEnabled={accountsEnabled}
-            signedIn={Boolean(viewer)}
-            cloudId={activeTab.cloudId}
-            cloudSaveState={
-              activeTab.cloudId ? cloudStatus.state : cloudSaveState
-            }
-            cloudSaveMessage={
-              activeTab.cloudId ? cloudStatus.message : cloudSaveMessage
-            }
-            onSaveToCloud={saveActiveChartToCloud}
-            onImportPattern={() => setPatternImporterOpen(true)}
-            onNewBlank={addTab}
-            onNewYoke={() => setNewYokeOpen(true)}
-            tourOpen={tourFileOpen}
-            tabsFull={tabs.length >= MAX_CHART_TABS}
-            onNavigateAway={confirmLeavingEditor}
-          />
-          <OnboardingTour
-            onTourFileOpen={setTourFileOpen}
-            tabsFull={tabs.length >= MAX_CHART_TABS}
-            onOpenExample={openTutorialExample}
-            onShowShortcuts={() => setShortcutsOpen(true)}
-          />
-          {accountsEnabled ? (
-            <div className="account-actions">
-              {viewer ? (
-                <>
+            <ExportTools
+              tabId={activeTabId}
+              document={document}
+              imageDocument={fullHatGrid?.document}
+              previewCanvasRef={previewCanvasRef}
+              onOpenProject={openProject}
+              accountsEnabled={accountsEnabled}
+              signedIn={Boolean(viewer)}
+              cloudId={activeTab.cloudId}
+              cloudSaveState={
+                activeTab.cloudId ? cloudStatus.state : cloudSaveState
+              }
+              cloudSaveMessage={
+                activeTab.cloudId ? cloudStatus.message : cloudSaveMessage
+              }
+              onSaveToCloud={saveActiveChartToCloud}
+              onImportPattern={() => setPatternImporterOpen(true)}
+              onNewBlank={addTab}
+              onNewYoke={() => setNewYokeOpen(true)}
+              tourOpen={tourFileOpen}
+              tabsFull={tabs.length >= MAX_CHART_TABS}
+              onNavigateAway={confirmLeavingEditor}
+            />
+            <OnboardingTour
+              onTourFileOpen={setTourFileOpen}
+              tabsFull={tabs.length >= MAX_CHART_TABS}
+              onOpenExample={openTutorialExample}
+              onShowShortcuts={() => setShortcutsOpen(true)}
+            />
+            {accountsEnabled ? (
+              <div className="account-actions">
+                {viewer ? (
+                  <>
+                    <Link
+                      className="account-chip"
+                      href="/account"
+                      onNavigate={confirmLeavingEditor}
+                      title={viewer.email ?? "Account"}
+                    >
+                      <AccountAvatar avatar={viewer.avatar} />
+                    </Link>
+                  </>
+                ) : (
                   <Link
-                    className="account-chip"
-                    href="/account"
+                    className="header-link sign-in-link"
+                    href="/sign-in"
                     onNavigate={confirmLeavingEditor}
-                    title={viewer.email ?? "Account"}
                   >
-                    <AccountAvatar avatar={viewer.avatar} />
+                    Sign in
                   </Link>
-                </>
-              ) : (
-                <Link
-                  className="header-link sign-in-link"
-                  href="/sign-in"
-                  onNavigate={confirmLeavingEditor}
-                >
-                  Sign in
-                </Link>
-              )}
-            </div>
-          ) : null}
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
       </header>
 
       <div className="chart-tabs-bar" data-tour="chart-tabs">
-        <ChartTabSwitcher tabs={tabs} active={activeTabId} onSwitch={switchTab} />
+        <ChartTabSwitcher
+          tabs={tabs}
+          active={activeTabId}
+          onSwitch={switchTab}
+        />
         <div
           className="chart-tabs"
           ref={tabListRef}
@@ -1871,18 +1885,22 @@ export function ChartMaker({
             if (
               !(event.target instanceof HTMLButtonElement) ||
               event.target.getAttribute("role") !== "tab"
-            ) return;
+            )
+              return;
             const buttons = Array.from(
-              event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+              event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                '[role="tab"]',
+              ),
             );
             const current = buttons.indexOf(event.target);
             const count = buttons.length;
-            const next = {
-              Home: 0,
-              End: count - 1,
-              ArrowLeft: (current - 1 + count) % count,
-              ArrowRight: (current + 1) % count,
-            }[event.key] ?? -1;
+            const next =
+              {
+                Home: 0,
+                End: count - 1,
+                ArrowLeft: (current - 1 + count) % count,
+                ArrowRight: (current + 1) % count,
+              }[event.key] ?? -1;
             if (next < 0) return;
             event.preventDefault();
             event.stopPropagation();
@@ -1923,7 +1941,11 @@ export function ChartMaker({
             className="new-chart-tab"
             onClick={duplicateTab}
             disabled={tabs.length >= MAX_CHART_TABS}
-            title={tabs.length >= MAX_CHART_TABS ? "Close a chart before duplicating" : "Duplicate active chart"}
+            title={
+              tabs.length >= MAX_CHART_TABS
+                ? "Close a chart before duplicating"
+                : "Duplicate active chart"
+            }
           >
             Duplicate
           </button>
@@ -1951,9 +1973,14 @@ export function ChartMaker({
               aria-controls={newChartOpen ? "new-chart-options" : undefined}
               onClick={() => setNewChartOpen((open) => !open)}
               disabled={tabs.length >= MAX_CHART_TABS}
-              title={tabs.length >= MAX_CHART_TABS ? "Close a chart to make room for another" : "Open a new chart"}
+              title={
+                tabs.length >= MAX_CHART_TABS
+                  ? "Close a chart to make room for another"
+                  : "Open a new chart"
+              }
             >
-              <span aria-hidden="true">+</span>{" "}<span className="new-chart-label">New chart</span>
+              <span aria-hidden="true">+</span>{" "}
+              <span className="new-chart-label">New chart</span>
             </button>
             {newChartOpen ? (
               <div
@@ -1990,17 +2017,15 @@ export function ChartMaker({
                 >
                   Sock studio
                 </button>
-                {hatStudioAvailable && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewChartOpen(false);
-                      setNewGarment("hat");
-                    }}
-                  >
-                    Hat studio
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewChartOpen(false);
+                    setNewGarment("hat");
+                  }}
+                >
+                  Hat studio
+                </button>
               </div>
             ) : null}
           </div>
@@ -2068,19 +2093,21 @@ export function ChartMaker({
                 />
               )}
               {isSock && floatWarningsPanel()}
-              {!isHat && <StitchPalettePanel
-                document={document}
-                structureAction={structureAction}
-                stitchPickerOpen={stitchPickerOpen}
-                stitchPalette={stitchPalette}
-                setStructureAction={setStructureAction}
-                setStitchPickerOpen={setStitchPickerOpen}
-                addStitchToPalette={addStitchToPalette}
-                selectStitchAction={selectStitchAction}
-                changeStitchColor={changeStitchColor}
-                removeStitchFromPalette={removeStitchFromPalette}
-                resetStitchColor={resetStitchColor}
-              />}
+              {!isHat && (
+                <StitchPalettePanel
+                  document={document}
+                  structureAction={structureAction}
+                  stitchPickerOpen={stitchPickerOpen}
+                  stitchPalette={stitchPalette}
+                  setStructureAction={setStructureAction}
+                  setStitchPickerOpen={setStitchPickerOpen}
+                  addStitchToPalette={addStitchToPalette}
+                  selectStitchAction={selectStitchAction}
+                  changeStitchColor={changeStitchColor}
+                  removeStitchFromPalette={removeStitchFromPalette}
+                  resetStitchColor={resetStitchColor}
+                />
+              )}
               <ChartMeasurementsPanel
                 hideSizing={isSock || isHat}
                 document={document}
@@ -2111,313 +2138,356 @@ export function ChartMaker({
             >
               <section className="editor panel">
                 <div className="chart-editor-controls">
-                <div className="panel-heading editor-heading">
-                  <h1 className="visually-hidden">Chart editor</h1>
-                  <div className="editor-actions">
-                    <div
-                      className="tool-group"
-                      data-tour="drawing-tools"
-                      aria-label="Drawing tools"
-                    >
-                      <button
-                        className={tool === "pencil" ? "active" : ""}
-                        onClick={() => chooseDrawingTool("pencil")}
-                      >
-                        Draw
-                      </button>
-                      <button
-                        className={tool === "fill" ? "active" : ""}
-                        onClick={() => chooseDrawingTool("fill")}
-                      >
-                        Fill
-                      </button>
-                      {(isSock || isHat) && (
-                        <button
-                          type="button"
-                          className={tool === "row-fill" ? "active" : ""}
-                          aria-label="Fill row section"
-                          aria-pressed={tool === "row-fill"}
-                          aria-keyshortcuts="R"
-                          title="Fill the connected section of this row (R)"
-                          onClick={() => chooseDrawingTool("row-fill")}
-                        >
-                          Row fill
-                        </button>
-                      )}
-                      <button
-                        className={
-                          tool === "eraser" && !structureAction ? "active" : ""
-                        }
-                        onClick={() => chooseDrawingTool("eraser")}
-                      >
-                        Erase
-                      </button>
+                  <div className="panel-heading editor-heading">
+                    <h1 className="visually-hidden">Chart editor</h1>
+                    <div className="editor-actions">
                       <div
-                        className="file-menu"
-                        ref={selectionMenuRef}
-                        onBlur={(event) => {
-                          if (
-                            !event.currentTarget.contains(event.relatedTarget)
-                          )
-                            setSelectionMenuOpen(false);
-                        }}
-                        onKeyDown={(event) => {
-                          if (!selectionMenuOpen || event.key !== "Escape")
-                            return;
-                          event.preventDefault();
-                          event.stopPropagation();
-                          setSelectionMenuOpen(false);
-                          selectionMenuButtonRef.current?.focus();
-                        }}
+                        className="tool-group"
+                        data-tour="drawing-tools"
+                        aria-label="Drawing tools"
                       >
                         <button
-                          type="button"
-                          ref={selectionMenuButtonRef}
-                          className={tool === "select" ? "active" : ""}
-                          aria-expanded={selectionMenuOpen}
-                          aria-controls={
-                            selectionMenuOpen
-                              ? "selection-mode-options"
-                              : undefined
+                          className={tool === "pencil" ? "active" : ""}
+                          onClick={() => chooseDrawingTool("pencil")}
+                        >
+                          Draw
+                        </button>
+                        <button
+                          className={tool === "fill" ? "active" : ""}
+                          onClick={() => chooseDrawingTool("fill")}
+                        >
+                          Fill
+                        </button>
+                        {(isSock || isHat) && (
+                          <button
+                            type="button"
+                            className={tool === "row-fill" ? "active" : ""}
+                            aria-label="Fill row section"
+                            aria-pressed={tool === "row-fill"}
+                            aria-keyshortcuts="R"
+                            title="Fill the connected section of this row (R)"
+                            onClick={() => chooseDrawingTool("row-fill")}
+                          >
+                            Row fill
+                          </button>
+                        )}
+                        <button
+                          className={
+                            tool === "eraser" && !structureAction
+                              ? "active"
+                              : ""
                           }
-                          onClick={() => {
-                            chooseDrawingTool("select");
-                            setSelectionMenuOpen((open) => !open);
+                          onClick={() => chooseDrawingTool("eraser")}
+                        >
+                          Erase
+                        </button>
+                        <div
+                          className="file-menu"
+                          ref={selectionMenuRef}
+                          onBlur={(event) => {
+                            if (
+                              !event.currentTarget.contains(event.relatedTarget)
+                            )
+                              setSelectionMenuOpen(false);
+                          }}
+                          onKeyDown={(event) => {
+                            if (!selectionMenuOpen || event.key !== "Escape")
+                              return;
+                            event.preventDefault();
+                            event.stopPropagation();
+                            setSelectionMenuOpen(false);
+                            selectionMenuButtonRef.current?.focus();
                           }}
                         >
-                          Select
-                        </button>
-                        {selectionMenuOpen ? (
-                          <div
-                            id="selection-mode-options"
-                            className="file-menu-popover new-chart-dropdown selection-mode-options"
-                            role="group"
-                            aria-label="Selection mode"
+                          <button
+                            type="button"
+                            ref={selectionMenuButtonRef}
+                            className={tool === "select" ? "active" : ""}
+                            aria-expanded={selectionMenuOpen}
+                            aria-controls={
+                              selectionMenuOpen
+                                ? "selection-mode-options"
+                                : undefined
+                            }
+                            onClick={() => {
+                              chooseDrawingTool("select");
+                              setSelectionMenuOpen((open) => !open);
+                            }}
                           >
-                            {(["area", "element"] as const).map((mode) => (
-                              <button
-                                key={mode}
-                                type="button"
-                                aria-pressed={selectionMode === mode}
-                                onClick={() => {
-                                  if (selectionMode !== mode)
-                                    setSelection(null);
-                                  setSelectionMode(mode);
-                                  setPasteError("");
-                                  setSelectionMenuOpen(false);
-                                  selectionMenuButtonRef.current?.focus();
-                                }}
-                              >
-                                {mode === "area" ? "Area" : "Element"}
-                                {selectionMode === mode ? (
-                                  <span aria-hidden="true">✓</span>
-                                ) : null}
-                              </button>
-                            ))}
-                          </div>
+                            Select
+                          </button>
+                          {selectionMenuOpen ? (
+                            <div
+                              id="selection-mode-options"
+                              className="file-menu-popover new-chart-dropdown selection-mode-options"
+                              role="group"
+                              aria-label="Selection mode"
+                            >
+                              {(["area", "element"] as const).map((mode) => (
+                                <button
+                                  key={mode}
+                                  type="button"
+                                  aria-pressed={selectionMode === mode}
+                                  onClick={() => {
+                                    if (selectionMode !== mode)
+                                      setSelection(null);
+                                    setSelectionMode(mode);
+                                    setPasteError("");
+                                    setSelectionMenuOpen(false);
+                                    selectionMenuButtonRef.current?.focus();
+                                  }}
+                                >
+                                  {mode === "area" ? "Area" : "Element"}
+                                  {selectionMode === mode ? (
+                                    <span aria-hidden="true">✓</span>
+                                  ) : null}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                        {hatGrid && (
+                          <button
+                            type="button"
+                            className={
+                              moveDecrease?.tab === activeTabId ? "active" : ""
+                            }
+                            aria-pressed={moveDecrease?.tab === activeTabId}
+                            onClick={() => {
+                              placement.cancel();
+                              setMoveDecrease(
+                                moveDecrease?.tab === activeTabId
+                                  ? null
+                                  : { tab: activeTabId },
+                              );
+                              setSelection(null);
+                              setPasteError("");
+                            }}
+                          >
+                            Move decrease
+                          </button>
+                        )}
+                        <button
+                          onClick={clearChart}
+                          title={
+                            splitSock ? `Clear ${editPart} chart` : undefined
+                          }
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+                    {(selection || selectionClipboard) && (
+                      <div
+                        className="selection-toolbar"
+                        role="group"
+                        aria-label="Selection actions"
+                      >
+                        <span
+                          className="selection-toolbar-label"
+                          aria-hidden="true"
+                        >
+                          Selection
+                        </span>
+                        {selection && !structureAction ? (
+                          <button
+                            className="selection-fill-button"
+                            onClick={fillSelection}
+                          >
+                            Fill selection
+                          </button>
+                        ) : null}
+                        {selection && structureAction ? (
+                          <button
+                            className="selection-fill-button"
+                            onClick={applyStructureToSelection}
+                          >
+                            Apply{" "}
+                            {
+                              stitchActionOptions.find(
+                                (option) => option.value === structureAction,
+                              )?.shortLabel
+                            }
+                          </button>
+                        ) : null}
+                        {selection ? (
+                          <button onClick={copySelection}>Copy</button>
+                        ) : null}
+                        {selection ? (
+                          <button onClick={cutSelection}>Cut</button>
+                        ) : null}
+                        {selection && (
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={() => setSelectionResizeOpen(true)}
+                          >
+                            Resize selection
+                          </button>
+                        )}
+                        {selectionClipboard ? (
+                          <button
+                            onClick={pasteSelection}
+                            title="Paste stitch-for-stitch at the top left of the selection or chart"
+                          >
+                            Paste
+                          </button>
+                        ) : null}
+                        {selection ? (
+                          <span
+                            className="selection-move-controls"
+                            aria-label="Move selection"
+                          >
+                            <button
+                              aria-label="Move selection left"
+                              data-selection-nudge
+                              onClick={() => moveSelectionInView(0, -1)}
+                            >
+                              ←
+                            </button>
+                            <button
+                              aria-label="Move selection up"
+                              data-selection-nudge
+                              onClick={() => moveSelectionInView(-1, 0)}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              aria-label="Move selection down"
+                              data-selection-nudge
+                              onClick={() => moveSelectionInView(1, 0)}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              aria-label="Move selection right"
+                              data-selection-nudge
+                              onClick={() => moveSelectionInView(0, 1)}
+                            >
+                              →
+                            </button>
+                          </span>
+                        ) : null}
+                        {selection ? (
+                          <button onClick={() => setSelection(null)}>
+                            Deselect
+                          </button>
                         ) : null}
                       </div>
-                      {hatGrid && (
-                        <button
-                          type="button"
-                          className={moveDecrease?.tab === activeTabId ? "active" : ""}
-                          aria-pressed={moveDecrease?.tab === activeTabId}
-                          onClick={() => {
-                            placement.cancel();
-                            setMoveDecrease(
-                              moveDecrease?.tab === activeTabId
-                                ? null
-                                : { tab: activeTabId },
-                            );
-                            setSelection(null);
-                            setPasteError("");
-                          }}
-                        >
-                          Move decrease
-                        </button>
-                      )}
-                      <button
-                        onClick={clearChart}
-                        title={splitSock ? `Clear ${editPart} chart` : undefined}
-                      >
-                        Clear
-                      </button>
-                    </div>
+                    )}
                   </div>
-                  {(selection || selectionClipboard) && (
-                    <div className="selection-toolbar" role="group" aria-label="Selection actions">
-                      <span className="selection-toolbar-label" aria-hidden="true">
-                        Selection
-                      </span>
-                      {selection && !structureAction ? (
-                        <button
-                          className="selection-fill-button"
-                          onClick={fillSelection}
-                        >
-                          Fill selection
-                        </button>
-                      ) : null}
-                      {selection && structureAction ? (
-                        <button
-                          className="selection-fill-button"
-                          onClick={applyStructureToSelection}
-                        >
-                          Apply{" "}
-                          {
-                            stitchActionOptions.find(
-                              (option) => option.value === structureAction,
-                            )?.shortLabel
-                          }
-                        </button>
-                      ) : null}
-                      {selection ? (
-                        <button onClick={copySelection}>Copy</button>
-                      ) : null}
-                      {selection ? (
-                        <button onClick={cutSelection}>Cut</button>
-                      ) : null}
-                      {selection && (
-                        <button
-                          type="button"
-                          aria-haspopup="dialog"
-                          onClick={() => setSelectionResizeOpen(true)}
-                        >
-                          Resize selection
-                        </button>
-                      )}
-                      {selectionClipboard ? (
-                        <button
-                          onClick={pasteSelection}
-                          title="Paste stitch-for-stitch at the top left of the selection or chart"
-                        >
-                          Paste
-                        </button>
-                      ) : null}
-                      {selection ? (
-                        <span
-                          className="selection-move-controls"
-                          aria-label="Move selection"
-                        >
-                          <button
-                            aria-label="Move selection left"
-                            data-selection-nudge
-                            onClick={() => moveSelectionInView(0, -1)}
+                  {pasteError ? (
+                    <p className="selection-paste-error" role="alert">
+                      {pasteError}
+                    </p>
+                  ) : null}
+                  {pickingYarn ? (
+                    <p className="chart-hint" role="status">
+                      Click a stitch to pick its yarn colour. Esc cancels.
+                    </p>
+                  ) : null}
+                  {isHat && garment && (
+                    <>
+                      {hatRepeatCount > 1 && (
+                        <div className="chart-editor-view-controls">
+                          <div
+                            className="yoke-view-tabs"
+                            role="group"
+                            aria-label="Hat drawing view"
                           >
-                            ←
-                          </button>
-                          <button
-                            aria-label="Move selection up"
-                            data-selection-nudge
-                            onClick={() => moveSelectionInView(-1, 0)}
-                          >
-                            ↑
-                          </button>
-                          <button
-                            aria-label="Move selection down"
-                            data-selection-nudge
-                            onClick={() => moveSelectionInView(1, 0)}
-                          >
-                            ↓
-                          </button>
-                          <button
-                            aria-label="Move selection right"
-                            data-selection-nudge
-                            onClick={() => moveSelectionInView(0, 1)}
-                          >
-                            →
-                          </button>
-                        </span>
-                      ) : null}
-                      {selection ? (
-                        <button onClick={() => setSelection(null)}>
-                          Deselect
-                        </button>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-                {pasteError ? (
-                  <p className="selection-paste-error" role="alert">
-                    {pasteError}
-                  </p>
-                ) : null}
-                {pickingYarn ? (
-                  <p className="chart-hint" role="status">
-                    Click a stitch to pick its yarn colour. Esc cancels.
-                  </p>
-                ) : null}
-                {isHat && garment && (
-                  <>
-                    {hatRepeatCount > 1 && (
-                      <div className="chart-editor-view-controls">
-                        <div className="yoke-view-tabs" role="group" aria-label="Hat drawing view">
-                          <div className="tool-group">
-                            {([
-                              ["repeat", "One repeat"],
-                              ["whole", "Whole hat"],
-                            ] as const).map(([view, label]) => (
-                              <button
-                                key={view}
-                                type="button"
-                                className={hatChartView === view ? "active" : ""}
-                                aria-pressed={hatChartView === view}
-                                aria-label={label}
-                                onClick={() => changeHatEditorView({ hatChartView: view })}
-                              >
-                                {view === "repeat" ? "Repeat" : label}
-                              </button>
-                            ))}
+                            <div className="tool-group">
+                              {(
+                                [
+                                  ["repeat", "One repeat"],
+                                  ["whole", "Whole hat"],
+                                ] as const
+                              ).map(([view, label]) => (
+                                <button
+                                  key={view}
+                                  type="button"
+                                  className={
+                                    hatChartView === view ? "active" : ""
+                                  }
+                                  aria-pressed={hatChartView === view}
+                                  aria-label={label}
+                                  onClick={() =>
+                                    changeHatEditorView({ hatChartView: view })
+                                  }
+                                >
+                                  {view === "repeat" ? "Repeat" : label}
+                                </button>
+                              ))}
+                            </div>
                           </div>
+                          {hatChartView === "repeat" && (
+                            <div className="yoke-editing-scope">
+                              <label>
+                                Repeat
+                                <select
+                                  aria-label="Viewing repeat"
+                                  value={hatRepeat}
+                                  onChange={(event) =>
+                                    changeHatEditorView({
+                                      hatViewingRepeat: Number(
+                                        event.target.value,
+                                      ),
+                                    })
+                                  }
+                                >
+                                  {Array.from(
+                                    { length: hatRepeatCount },
+                                    (_, i) => (
+                                      <option key={i} value={i}>
+                                        {i + 1} of {hatRepeatCount}
+                                      </option>
+                                    ),
+                                  )}
+                                </select>
+                              </label>
+                              <label>
+                                Crown
+                                <select
+                                  aria-label="Edit crown"
+                                  value={preview.hatEditScope ?? "one"}
+                                  title="Body edits always repeat around the hat. Crown edits apply only where the corresponding stitch exists."
+                                  onChange={(event) =>
+                                    changeHatEditorView({
+                                      hatEditScope:
+                                        event.target.value === "all"
+                                          ? "all"
+                                          : "one",
+                                    })
+                                  }
+                                >
+                                  <option value="one">This repeat</option>
+                                  <option value="all">All repeats</option>
+                                </select>
+                              </label>
+                            </div>
+                          )}
                         </div>
-                        {hatChartView === "repeat" && (
-                          <div className="yoke-editing-scope">
-                            <label>
-                              Repeat
-                              <select
-                                aria-label="Viewing repeat"
-                                value={hatRepeat}
-                                onChange={(event) => changeHatEditorView({
-                                  hatViewingRepeat: Number(event.target.value),
-                                })}
-                              >
-                                {Array.from({ length: hatRepeatCount }, (_, i) => (
-                                  <option key={i} value={i}>{i + 1} of {hatRepeatCount}</option>
-                                ))}
-                              </select>
-                            </label>
-                            <label>
-                              Crown
-                              <select
-                                aria-label="Edit crown"
-                                value={preview.hatEditScope ?? "one"}
-                                title="Body edits always repeat around the hat. Crown edits apply only where the corresponding stitch exists."
-                                onChange={(event) => changeHatEditorView({
-                                  hatEditScope: event.target.value === "all" ? "all" : "one",
-                                })}
-                              >
-                                <option value="one">This repeat</option>
-                                <option value="all">All repeats</option>
-                              </select>
-                            </label>
-                          </div>
+                      )}
+                      <div className="garment-chart-note">
+                        <span className="hat-chart-summary">
+                          {garment.stitches} stitches around · brim to crown
+                        </span>
+                        {hatRepeatCount > 1 && (
+                          <span className="hat-chart-summary">
+                            Body edits repeat around the hat.
+                          </span>
+                        )}
+                        {moveDecrease?.tab === activeTabId && (
+                          <span role="status">
+                            {moveDecrease.from === undefined
+                              ? "Choose a crown decrease round."
+                              : `Moving crown round ${moveDecrease.from}. Choose a plain crown round.`}
+                          </span>
                         )}
                       </div>
-                    )}
-                    <div className="garment-chart-note">
-                      <span className="hat-chart-summary">{garment.stitches} stitches around · brim to crown</span>
-                      {hatRepeatCount > 1 && <span className="hat-chart-summary">Body edits repeat around the hat.</span>}
-                      {moveDecrease?.tab === activeTabId && (
-                        <span role="status">
-                          {moveDecrease.from === undefined
-                            ? "Choose a crown decrease round."
-                            : `Moving crown round ${moveDecrease.from}. Choose a plain crown round.`}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                )}
-                {splitSock && (
-                  <div className="sock-chart-view-bar">
+                    </>
+                  )}
+                  {splitSock && (
+                    <div className="sock-chart-view-bar">
                       <>
                         <span>Chart view</span>
                         <div
@@ -2447,25 +2517,60 @@ export function ChartMaker({
                           )}
                         </div>
                       </>
-                  </div>
-                )}
+                    </div>
+                  )}
                 </div>
                 <div className="chart-editor-drawing">
                   <div className="chart-display-bar">
                     <div className="chart-display-tools">
                       <ChartBarActions
-                        transformLabel={selection ? "Transform selection" : "Transform chart"}
+                        transformLabel={
+                          selection ? "Transform selection" : "Transform chart"
+                        }
                         transforms={[
-                          { icon: "↔", label: `Mirror ${selection ? "selection" : "chart"} left to right`, onClick: () => flipChart("horizontal") },
-                          { icon: "↕", label: `Flip ${selection ? "selection" : "chart"} upside down`, onClick: () => flipChart("vertical") },
-                          { icon: "90°", label: `Rotate ${selection ? "selection" : "chart"} 90 degrees clockwise`, onClick: rotateChartClockwise,
-                            disabled: selection ? !selectionRotationFits() : isHat || isSock || document.width > MAX_CHART_ROWS || document.height > MAX_CHART_STITCHES,
-                            title: selection && !selectionRotationFits() ? "The rotated selection would extend beyond the chart" : !selection && (isSock || isHat) ? "Change dimensions in the garment plan" : !selection && document.width > MAX_CHART_ROWS ? `Rotation would exceed ${MAX_CHART_ROWS} rows` : undefined },
+                          {
+                            icon: "↔",
+                            label: `Mirror ${selection ? "selection" : "chart"} left to right`,
+                            onClick: () => flipChart("horizontal"),
+                          },
+                          {
+                            icon: "↕",
+                            label: `Flip ${selection ? "selection" : "chart"} upside down`,
+                            onClick: () => flipChart("vertical"),
+                          },
+                          {
+                            icon: "90°",
+                            label: `Rotate ${selection ? "selection" : "chart"} 90 degrees clockwise`,
+                            onClick: rotateChartClockwise,
+                            disabled: selection
+                              ? !selectionRotationFits()
+                              : isHat ||
+                                isSock ||
+                                document.width > MAX_CHART_ROWS ||
+                                document.height > MAX_CHART_STITCHES,
+                            title:
+                              selection && !selectionRotationFits()
+                                ? "The rotated selection would extend beyond the chart"
+                                : !selection && (isSock || isHat)
+                                  ? "Change dimensions in the garment plan"
+                                  : !selection &&
+                                      document.width > MAX_CHART_ROWS
+                                    ? `Rotation would exceed ${MAX_CHART_ROWS} rows`
+                                    : undefined,
+                          },
                         ]}
-                        undo={undo} redo={redo} canUndo={past.length > 0} canRedo={future.length > 0}
+                        undo={undo}
+                        redo={redo}
+                        canUndo={past.length > 0}
+                        canRedo={future.length > 0}
                       />
                       {isSock && (
-                        <DrawingOrientationButton compact upsideDown={upsideDown} shortcut="U" onToggle={toggleDrawingOrientation} />
+                        <DrawingOrientationButton
+                          compact
+                          upsideDown={upsideDown}
+                          shortcut="U"
+                          onToggle={toggleDrawingOrientation}
+                        />
                       )}
                     </div>
                     <div
@@ -2504,111 +2609,128 @@ export function ChartMaker({
                     </div>
                   </div>
                   <div
-                  className={
-                    `chart-paint-stage${splitSock ? ` sock-chart-pair${showBothSockCharts ? "" : " is-single"}` : ""}`
-                  }
-                >
-                  {(showBothSockCharts
-                    ? (["leg", "foot"] as const)
-                    : [editPart]
-                  ).map((part) => (
-                    <div
-                      key={part}
-                      className={splitSock ? "sock-chart-part" : undefined}
-                    >
-                      {showBothSockCharts && (
-                        <button
-                          type="button"
-                          className="sock-chart-part-heading text-button"
-                          aria-pressed={part === editPart}
-                          onClick={() => activateSockPart(part)}
-                        >
-                          {part === "leg" ? "Leg chart" : "Foot chart"}
-                        </button>
-                      )}
+                    className={`chart-paint-stage${splitSock ? ` sock-chart-pair${showBothSockCharts ? "" : " is-single"}` : ""}`}
+                  >
+                    {(showBothSockCharts
+                      ? (["leg", "foot"] as const)
+                      : [editPart]
+                    ).map((part) => (
                       <div
-                        className={
-                          splitSock ? "sock-chart-part-grid" : undefined
-                        }
-                        onPointerDownCapture={
-                          splitSock ? () => activateSockPart(part) : undefined
-                        }
+                        key={part}
+                        className={splitSock ? "sock-chart-part" : undefined}
                       >
-                        <ChartGrid
-                          upsideDown={isSock && upsideDown}
-                          hideToolHint={isSock || isHat}
-                          garmentChart={Boolean(hatGrid)}
-                          sectionBreakRows={hatGrid && garment ? [hatGrid.crownRows, hatGrid.crownRows + garment.bodyRows] : undefined}
-                          canPaint={hatGrid ? (row, column) => Boolean(hatGrid.source[row]?.[column]) : undefined}
-                          onCellPick={moveDecrease?.tab === activeTabId ? ({ row }) => pickHatDecrease(row) : undefined}
-                          document={
-                            part === editPart && floating
-                              ? floating.document
-                              : (hatGrid?.document ?? sockChartPart(document, part))
+                        {showBothSockCharts && (
+                          <button
+                            type="button"
+                            className="sock-chart-part-heading text-button"
+                            aria-pressed={part === editPart}
+                            onClick={() => activateSockPart(part)}
+                          >
+                            {part === "leg" ? "Leg chart" : "Foot chart"}
+                          </button>
+                        )}
+                        <div
+                          className={
+                            splitSock ? "sock-chart-part-grid" : undefined
                           }
-                          chartLabel={
-                            isHat
-                              ? "Hat chart: brim, body and crown"
-                              : splitSock
-                              ? part === "leg"
-                                ? "Leg chart"
-                                : "Foot chart"
-                              : undefined
+                          onPointerDownCapture={
+                            splitSock ? () => activateSockPart(part) : undefined
                           }
-                          fitHeight={compactSock || splitSock || compactDrawing}
-                          fitHeightRows={
-                            showBothSockCharts
-                              ? Math.max(
-                                  garment?.bodyRows ?? 0,
-                                  sockPartRows(document),
-                                )
-                              : undefined
-                          }
-                          tool={tool}
-                          structureAction={structureAction}
-                          selectedColor={selectedColor}
-                          zoom={chartZoom}
-                          selection={
-                            part === editPart
-                              ? (floating?.selection ?? selection)
-                              : null
-                          }
-                          selectionMode={selectionMode}
-                          onYarnPick={
-                            pickingYarn
-                              ? (id) => {
-                                  setSelectedColor(id);
-                                  setStructureAction(null);
-                                  setStitchPickerOpen(false);
-                                  setPickingYarn(false);
-                                }
-                              : undefined
-                          }
-                          onSelectionMove={moveSelection}
-                          onSelectionResize={(size) => {
-                            try {
-                              applySelectionEdit({ type: "resize", ...size });
-                              setPasteError("");
-                            } catch (error) {
-                              setPasteError(
-                                error instanceof Error
-                                  ? error.message
-                                  : "Could not resize the selection.",
-                              );
+                        >
+                          <ChartGrid
+                            upsideDown={isSock && upsideDown}
+                            hideToolHint={isSock || isHat}
+                            garmentChart={Boolean(hatGrid)}
+                            sectionBreakRows={
+                              hatGrid && garment
+                                ? [
+                                    hatGrid.crownRows,
+                                    hatGrid.crownRows + garment.bodyRows,
+                                  ]
+                                : undefined
                             }
-                          }}
-                          onSelectionChange={(next) => {
-                            setSelection(next);
-                            setPasteError("");
-                          }}
-                          onStrokeStart={rememberCurrent}
-                          onPaint={(row, column, fill) =>
-                            paint(row, column, fill, part)
-                          }
-                        />
+                            canPaint={
+                              hatGrid
+                                ? (row, column) =>
+                                    Boolean(hatGrid.source[row]?.[column])
+                                : undefined
+                            }
+                            onCellPick={
+                              moveDecrease?.tab === activeTabId
+                                ? ({ row }) => pickHatDecrease(row)
+                                : undefined
+                            }
+                            document={
+                              part === editPart && floating
+                                ? floating.document
+                                : (hatGrid?.document ??
+                                  sockChartPart(document, part))
+                            }
+                            chartLabel={
+                              isHat
+                                ? "Hat chart: brim, body and crown"
+                                : splitSock
+                                  ? part === "leg"
+                                    ? "Leg chart"
+                                    : "Foot chart"
+                                  : undefined
+                            }
+                            fitHeight={
+                              compactSock || splitSock || compactDrawing
+                            }
+                            fitHeightRows={
+                              showBothSockCharts
+                                ? Math.max(
+                                    garment?.bodyRows ?? 0,
+                                    sockPartRows(document),
+                                  )
+                                : undefined
+                            }
+                            tool={tool}
+                            structureAction={structureAction}
+                            selectedColor={selectedColor}
+                            zoom={chartZoom}
+                            selection={
+                              part === editPart
+                                ? (floating?.selection ?? selection)
+                                : null
+                            }
+                            selectionMode={selectionMode}
+                            onYarnPick={
+                              pickingYarn
+                                ? (id) => {
+                                    setSelectedColor(id);
+                                    setStructureAction(null);
+                                    setStitchPickerOpen(false);
+                                    setPickingYarn(false);
+                                  }
+                                : undefined
+                            }
+                            onSelectionMove={moveSelection}
+                            onSelectionResize={(size) => {
+                              try {
+                                applySelectionEdit({ type: "resize", ...size });
+                                setPasteError("");
+                              } catch (error) {
+                                setPasteError(
+                                  error instanceof Error
+                                    ? error.message
+                                    : "Could not resize the selection.",
+                                );
+                              }
+                            }}
+                            onSelectionChange={(next) => {
+                              setSelection(next);
+                              setPasteError("");
+                            }}
+                            onStrokeStart={rememberCurrent}
+                            onPaint={(row, column, fill) =>
+                              paint(row, column, fill, part)
+                            }
+                          />
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
                   </div>
                 </div>
               </section>

@@ -136,7 +136,9 @@ button {
     align-items: center;
     grid-template-columns: minmax(218px, 1fr) minmax(0, auto);
   }
-  .topbar-actions { justify-content: flex-end; }
+  .topbar-actions {
+    justify-content: flex-end;
+  }
 }
 
 .project-bar {
@@ -202,8 +204,16 @@ button {
   flex-wrap: wrap;
   gap: 6px;
 }
-.utility-actions { margin-inline-start: auto; }
-.topbar :is(.workflow-actions > button, .file-actions > a, .file-actions > .file-menu > button, .sign-in-link) {
+.utility-actions {
+  margin-inline-start: auto;
+}
+.topbar
+  :is(
+    .workflow-actions > button,
+    .file-actions > a,
+    .file-actions > .file-menu > button,
+    .sign-in-link
+  ) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3386,7 +3396,9 @@ button:disabled {
     gap: 5px 8px;
     padding: 6px 12px;
   }
-  .chart-stack--side-preview .chart-editor-view-controls > :is(.yoke-view-tabs, .yoke-editing-scope) {
+  .chart-stack--side-preview
+    .chart-editor-view-controls
+    > :is(.yoke-view-tabs, .yoke-editing-scope) {
     padding: 0;
   }
   .chart-stack--side-preview .chart-editor-view-controls .yoke-view-tabs,
@@ -3404,13 +3416,20 @@ button:disabled {
     padding-inline: 5px;
     font-size: 12px;
   }
-  .chart-stack--side-preview .yoke-editing-scope select[aria-label="Viewing repeat"] {
+  .chart-stack--side-preview
+    .yoke-editing-scope
+    select[aria-label="Viewing repeat"] {
     width: 80px;
   }
-  .chart-stack--side-preview .yoke-editing-scope select[aria-label="Edit scope"] {
+  .chart-stack--side-preview
+    .yoke-editing-scope
+    select[aria-label="Edit scope"] {
     width: 94px;
   }
-  .chart-stack--side-preview .yoke-editing-scope > label:first-child .repeat-field-label {
+  .chart-stack--side-preview
+    .yoke-editing-scope
+    > label:first-child
+    .repeat-field-label {
     display: none;
   }
   .chart-stack--side-preview .chart-editor-view-controls .copy-repeat-trigger {
@@ -3554,7 +3573,9 @@ button.sock-chart-part-heading {
 .sidebar .studio-plan-summary {
   gap: 5px;
 }
-.sidebar .studio-plan-summary .sidebar-action { margin-top: 5px; }
+.sidebar .studio-plan-summary .sidebar-action {
+  margin-top: 5px;
+}
 .float-warning-count {
   margin-inline: auto 1px;
   align-items: center;
@@ -3960,7 +3981,9 @@ select:focus {
   border-radius: 9px;
   display: grid;
   gap: 3px;
-  grid-template-columns: minmax(0, 1fr) var(--sidebar-icon-size) var(--sidebar-icon-size);
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-icon-size) var(
+      --sidebar-icon-size
+    );
   padding: 2px 3px;
 }
 .palette-row.selected {
@@ -4120,7 +4143,14 @@ select:focus {
   font-size: 12px;
   padding: 5px var(--studio-tool-inline, 8px);
 }
-.chart-stack :is(.editor-actions, .chart-display-bar, .preview-zoom-bar) :is(.transform-controls > button, .undo-controls > button, .zoom-controls > button, .zoom-controls > select) {
+.chart-stack
+  :is(.editor-actions, .chart-display-bar, .preview-zoom-bar)
+  :is(
+    .transform-controls > button,
+    .undo-controls > button,
+    .zoom-controls > button,
+    .zoom-controls > select
+  ) {
   height: var(--studio-control-height);
   min-height: var(--studio-control-height);
   min-width: var(--studio-control-height);
@@ -4151,7 +4181,9 @@ select:focus {
   width: var(--studio-control-height);
   padding-inline: 0;
 }
-.chart-stack :is(.editor-actions, .selection-toolbar, .preview-toolbar, .preview-zoom-bar) button:hover:not(:disabled) {
+.chart-stack
+  :is(.editor-actions, .selection-toolbar, .preview-toolbar, .preview-zoom-bar)
+  button:hover:not(:disabled) {
   transform: none;
 }
 .chart-display-bar {
@@ -4565,7 +4597,9 @@ select:focus {
   flex: 0 0 auto;
   margin-inline-start: auto;
 }
-.chart-stack .preview-toolbar :is(button.refresh-preview-button, .share-preview-action > button),
+.chart-stack
+  .preview-toolbar
+  :is(button.refresh-preview-button, .share-preview-action > button),
 .chart-stack .preview-zoom-bar .preview-pan-button {
   font-size: 12px;
   min-height: var(--studio-control-height);
@@ -6280,7 +6314,13 @@ select:focus {
   .chart-tab-actions > .new-chart-tab:disabled {
     display: none;
   }
-  .topbar :is(.workflow-actions > button, .file-actions > a, .file-actions > .file-menu > button, .sign-in-link) {
+  .topbar
+    :is(
+      .workflow-actions > button,
+      .file-actions > a,
+      .file-actions > .file-menu > button,
+      .sign-in-link
+    ) {
     padding-inline: 8px;
     font-size: 12px;
   }

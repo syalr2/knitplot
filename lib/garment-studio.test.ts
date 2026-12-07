@@ -199,7 +199,9 @@ test("toe allowance agrees across the foot chart, toe shaping, saved plan and fi
       toeX - rounds * joinedInstep.rowPitch * cos,
       toeY - rounds * joinedInstep.rowPitch * sin,
     ).round;
-  const gaps = [10, 18, 24, 30].map((round) => fromToe(round) - fromToe(round + 1));
+  const gaps = [10, 18, 24, 30].map(
+    (round) => fromToe(round) - fromToe(round + 1),
+  );
   assert.ok(gaps.every((gap) => gap > 0 && gap < 1.2));
   assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.01);
   const instructions = sockInstructions({
@@ -249,7 +251,10 @@ test("sock preview holds the heel-to-tip measurement independently of stored rou
       0,
     );
     for (const fitted of [suggested, older, customToe]) {
-      const [hx, hy] = fitted.sock.project(shortRowHeelTurnTip.x, shortRowHeelTurnTip.y);
+      const [hx, hy] = fitted.sock.project(
+        shortRowHeelTurnTip.x,
+        shortRowHeelTurnTip.y,
+      );
       const [tx, ty] = fitted.sock.project(210 + 249 * cos, 284 + 249 * sin);
       const span = (tx - hx) * cos + (ty - hy) * sin;
       const measured = span / fitted.unitsPerCm;
@@ -259,7 +264,9 @@ test("sock preview holds the heel-to-tip measurement independently of stored rou
         assert.ok(span / fitted.sock.footWidth < 2.5);
         assert.ok(fitted.sock.footWidth / fitted.sock.legWidth > 0.98);
       }
-      assert.ok(Math.abs(fitted.joinedInstep.toeStartRound - fitted.toeRound) < 1e-8);
+      assert.ok(
+        Math.abs(fitted.joinedInstep.toeStartRound - fitted.toeRound) < 1e-8,
+      );
     }
     assert.equal(suggested.sock.path, older.sock.path);
     assert.ok(customToe.sock.footScale < suggested.sock.footScale);
@@ -601,28 +608,53 @@ test("a chosen spiral pace drives preview counts, body height, and instructions"
 
 test("a chart keeps custom crown placement and uses it in the written pattern", () => {
   const stitches = 96;
-  const crownDecreaseRounds = hatCrown(stitches, "centred").decreaseRounds.map((round) => round + 1);
+  const crownDecreaseRounds = hatCrown(stitches, "centred").decreaseRounds.map(
+    (round) => round + 1,
+  );
   const crown = {
     crownStyle: "centred" as const,
     crownDecreaseRounds,
     crownStartOffset: 3,
   };
-  const doc = createGarmentChart({
-    ...crown, kind: "hat", repeats: 6, trimRounds: 10, footLength: 24,
-    heel: "short-row", brim: "solid", brimYarn: "accent",
-  }, 16, 34, 20, 28);
+  const doc = createGarmentChart(
+    {
+      ...crown,
+      kind: "hat",
+      repeats: 6,
+      trimRounds: 10,
+      footLength: 24,
+      heel: "short-row",
+      brim: "solid",
+      brimYarn: "accent",
+    },
+    16,
+    34,
+    20,
+    28,
+  );
   const loaded = readChartDocument(JSON.parse(JSON.stringify(doc)));
   assert.deepEqual(loaded.garment?.crownDecreaseRounds, crownDecreaseRounds);
   assert.equal(loaded.garment?.crownStartOffset, 3);
   const pattern = hatInstructions({
-    ...crown, stitches, repeats: 6, bodyRounds: 34, brimRounds: 10, chartRows: 34, brim: "solid",
+    ...crown,
+    stitches,
+    repeats: 6,
+    bodyRounds: 34,
+    brimRounds: 10,
+    chartRows: 34,
+    brim: "solid",
   });
-  const text = pattern.sections.find((section) => section.title === "Crown")!.text;
+  const text = pattern.sections.find(
+    (section) => section.title === "Crown",
+  )!.text;
   assert.ok(text.includes("knit 3 stitches"));
   assert.ok(text.includes("Before Crown Round 1"));
-  assert.throws(() => readChartDocument({
-    ...doc, garment: { ...doc.garment, crownDecreaseRounds: [1] },
-  }));
+  assert.throws(() =>
+    readChartDocument({
+      ...doc,
+      garment: { ...doc.garment, crownDecreaseRounds: [1] },
+    }),
+  );
 });
 
 test("sock preview changes leg and foot proportions independently", () => {

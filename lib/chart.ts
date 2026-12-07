@@ -803,10 +803,18 @@ export function cloneDocument(document: ChartDocument): ChartDocument {
           garment: {
             ...document.garment,
             ...(document.garment.crownDecreaseRounds
-              ? { crownDecreaseRounds: [...document.garment.crownDecreaseRounds] }
+              ? {
+                  crownDecreaseRounds: [
+                    ...document.garment.crownDecreaseRounds,
+                  ],
+                }
               : {}),
             ...(document.garment.crownColours
-              ? { crownColours: document.garment.crownColours.map((row) => [...row]) }
+              ? {
+                  crownColours: document.garment.crownColours.map((row) => [
+                    ...row,
+                  ]),
+                }
               : {}),
           },
         }

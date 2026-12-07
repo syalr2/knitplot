@@ -37,7 +37,9 @@ export function hatCrownChart(stitches: number, settings: GarmentSettings) {
         size === 3
           ? "cdd"
           : size === 2
-            ? style === "paired" && row !== rounds.length - 1 && i === counts.length - 2
+            ? style === "paired" &&
+              row !== rounds.length - 1 &&
+              i === counts.length - 2
               ? "ssk"
               : "k2tog"
             : "knit";
@@ -55,7 +57,11 @@ export function hatCrownChart(stitches: number, settings: GarmentSettings) {
   });
 }
 
-export function hatWrittenCrown(stitches: number, settings: GarmentSettings, main: string) {
+export function hatWrittenCrown(
+  stitches: number,
+  settings: GarmentSettings,
+  main: string,
+) {
   const plan = hatCrownPlan(settings, stitches);
   return hatCrownChart(stitches, settings).map((row, i) => {
     const colourwork = settings.crownColours?.[i];
@@ -68,7 +74,8 @@ export function hatWrittenCrown(stitches: number, settings: GarmentSettings, mai
     for (const { action, output } of stitchesToWrite) {
       const yarn = colourwork?.[output] ?? main;
       const previous = runs.at(-1);
-      if (previous?.action === action && previous.yarn === yarn) previous.count++;
+      if (previous?.action === action && previous.yarn === yarn)
+        previous.count++;
       else runs.push({ action, yarn, count: 1 });
     }
     return {
@@ -170,7 +177,9 @@ export function hatUnifiedChart(chart: ChartDocument, repeat?: number) {
   return { document, source: visible(source), crownRows: crown.length, plan };
 }
 
-export function hatKnitChart(grid: NonNullable<ReturnType<typeof hatUnifiedChart>>) {
+export function hatKnitChart(
+  grid: NonNullable<ReturnType<typeof hatUnifiedChart>>,
+) {
   const { document, crownRows, plan } = grid;
   const offset = plan.startOffset;
   // The editing chart aligns the crown with the body. In Knit Mode the
@@ -180,15 +189,23 @@ export function hatKnitChart(grid: NonNullable<ReturnType<typeof hatUnifiedChart
     !offset
       ? rows
       : rows.map((row, i) =>
-          i < crownRows ? [...row.slice(-offset), ...row.slice(0, -offset)] : row,
+          i < crownRows
+            ? [...row.slice(-offset), ...row.slice(0, -offset)]
+            : row,
         );
   return {
     document: {
       ...document,
-      instructions: { ...document.instructions, technique: "stranded", construction: "round" },
+      instructions: {
+        ...document.instructions,
+        technique: "stranded",
+        construction: "round",
+      },
       cells: alignCrown(document.cells),
-      stitchActions: document.stitchActions && alignCrown(document.stitchActions),
-      stitchCellColors: document.stitchCellColors && alignCrown(document.stitchCellColors),
+      stitchActions:
+        document.stitchActions && alignCrown(document.stitchActions),
+      stitchCellColors:
+        document.stitchCellColors && alignCrown(document.stitchCellColors),
     } satisfies ChartDocument,
     crownStart: { round: document.height - crownRows + 1, offset },
   };
@@ -210,9 +227,10 @@ export function updateHatUnifiedChart(
   )
     return chart;
   const allowed = new Set(next.palette.map(({ id }) => id));
-  const linkedSource = linkRepeats && repeat !== undefined
-    ? hatUnifiedChart(chart)?.source
-    : undefined;
+  const linkedSource =
+    linkRepeats && repeat !== undefined
+      ? hatUnifiedChart(chart)?.source
+      : undefined;
   const main = next.palette[0].id;
   const cells = chart.cells.map((row) => [...row]);
   const localColours = chart.stitchCellColors
@@ -249,8 +267,7 @@ export function updateHatUnifiedChart(
             const match = linkedRow[lane];
             if (match?.part === "crown") crown[match.row][match.column] = ink;
           }
-      }
-      else {
+      } else {
         cells[target.row][target.column] = ink;
         if (localColours)
           localColours[target.row][target.column] =

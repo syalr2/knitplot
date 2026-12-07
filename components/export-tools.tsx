@@ -145,7 +145,11 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
   ) {
     context.fillText(
       String(column),
-      left + (document.garment?.kind === "hat" ? document.width - column + 0.5 : column - 0.5) * cellWidth,
+      left +
+        (document.garment?.kind === "hat"
+          ? document.width - column + 0.5
+          : column - 0.5) *
+          cellWidth,
       top - 10,
     );
   }
@@ -265,7 +269,11 @@ export function ExportTools({
 
   async function downloadBitmap() {
     try {
-      const bitmap = stitchBitmap(imageDocument, noStitchColorId, imageDocument !== document);
+      const bitmap = stitchBitmap(
+        imageDocument,
+        noStitchColorId,
+        imageDocument !== document,
+      );
       const canvas = window.document.createElement("canvas");
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;

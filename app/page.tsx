@@ -18,10 +18,7 @@ export default async function Home({
     <ChartMaker
       viewer={viewer}
       initialGarment={
-        studio === "sock" ||
-        (studio === "hat" && process.env.NODE_ENV === "development")
-          ? studio
-          : undefined
+        studio === "sock" || studio === "hat" ? studio : undefined
       }
       accountsEnabled={accountsEnabled}
       feedbackFormId={

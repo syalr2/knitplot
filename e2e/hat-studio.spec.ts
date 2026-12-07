@@ -7,7 +7,9 @@ import { newChartTab, STORAGE_KEY, workspaceSave } from "../lib/workspace";
 import { yokeDocument } from "../lib/yoke-document";
 import { makeYokeFixture } from "../lib/yoke-test-fixtures";
 
-test("Knit Mode starts a coloured crown at the shifted marker", async ({ page }) => {
+test("Knit Mode starts a coloured crown at the shifted marker", async ({
+  page,
+}) => {
   test.setTimeout(65_000);
   const plan = {
     kind: "hat",
@@ -28,12 +30,18 @@ test("Knit Mode starts a coloured crown at the shifted marker", async ({ page })
   hat.garment!.crownColours = colours;
   const tab = newChartTab(hat, "shifted-crown");
   tab.knitProgress.row = 26; // Last body round.
-  await page.addInitScript(({ key, workspace }) => {
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(workspace));
-    localStorage.setItem("knitplot-tutorial-v1", "seen");
-  }, { key: STORAGE_KEY, workspace: workspaceSave([tab], tab.id) });
+  await page.addInitScript(
+    ({ key, workspace }) => {
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify(workspace));
+      localStorage.setItem("knitplot-tutorial-v1", "seen");
+    },
+    { key: STORAGE_KEY, workspace: workspaceSave([tab], tab.id) },
+  );
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Untitled hat", selected: true })).toBeVisible();
+  await expect(
+    page.getByRole("tab", { name: "Untitled hat", selected: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Knit mode", exact: true }).click();
   const mode = page.getByRole("dialog", { name: "Knit mode" });
   const note = mode.getByText(/Before Crown Round 1, knit 3 stitches in MC/);
@@ -46,39 +54,73 @@ test("Knit Mode starts a coloured crown at the shifted marker", async ({ page })
   await mode.getByRole("button", { name: "Next step", exact: true }).click();
   await expect(mode.locator(".knit-current-step")).toContainText("CC1");
   await mode.getByRole("button", { name: "Next step", exact: true }).click();
-  await expect(mode.locator(".knit-current-step")).toContainText(/ssk\s*\(CC2\)/i);
-  await expect.poll(() => page.evaluate(({ key, id }) => {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "{}");
-    return saved.tabs?.find((tab: { id: string }) => tab.id === id)?.knitProgress?.stitch;
-  }, { key: STORAGE_KEY, id: tab.id })).toBe(2);
+  await expect(mode.locator(".knit-current-step")).toContainText(
+    /ssk\s*\(CC2\)/i,
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ key, id }) => {
+          const saved = JSON.parse(localStorage.getItem(key) ?? "{}");
+          return saved.tabs?.find((tab: { id: string }) => tab.id === id)
+            ?.knitProgress?.stitch;
+        },
+        { key: STORAGE_KEY, id: tab.id },
+      ),
+    )
+    .toBe(2);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Knit mode", exact: true }).click();
-  await expect(mode.locator(".knit-current-step")).toContainText(/ssk\s*\(CC2\)/i);
+  await expect(mode.locator(".knit-current-step")).toContainText(
+    /ssk\s*\(CC2\)/i,
+  );
 });
 
-for (const [studio, planName] of [["hat", "Plan your hat"], ["sock", "Plan your socks"]]) {
-  test(`From image opens a separate motif chart in the ${studio} studio`, async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem("knitplot-tutorial-v1", "seen"));
+for (const [studio, planName] of [
+  ["hat", "Plan your hat"],
+  ["sock", "Plan your socks"],
+]) {
+  test(`From image opens a separate motif chart in the ${studio} studio`, async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("knitplot-tutorial-v1", "seen"),
+    );
     await page.goto(`/?studio=${studio}`);
-    await page.getByRole("dialog", { name: planName }).getByRole("button", { name: "Open chart" }).click();
+    await page
+      .getByRole("dialog", { name: planName })
+      .getByRole("button", { name: "Open chart" })
+      .click();
     const original = page.locator(".chart-tab-select[aria-selected='true']");
     const name = (await original.textContent())!.trim();
     const image = await sharp({
       create: { width: 12, height: 12, channels: 3, background: "#95754c" },
-    }).png().toBuffer();
+    })
+      .png()
+      .toBuffer();
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "From image", exact: true }).click();
-    await (await chooser).setFiles({ name: "motif.png", mimeType: "image/png", buffer: image });
+    await (
+      await chooser
+    ).setFiles({ name: "motif.png", mimeType: "image/png", buffer: image });
     const importer = page.getByRole("dialog", { name: "Import image" });
     await expect(importer.getByText(/opens in a new tab/)).toBeVisible();
     await importer.getByRole("button", { name: "Create chart" }).click();
-    await expect(page.getByRole("tab", { name: "Image chart", selected: true })).toBeVisible();
+    await expect(
+      page.getByRole("tab", { name: "Image chart", selected: true }),
+    ).toBeVisible();
     await page.getByRole("tab", { name, exact: true }).click();
     if (studio === "sock") {
-      await page.getByRole("button", { name: "Instructions", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Instructions", exact: true })
+        .click();
       const instructions = page.getByRole("dialog", { name: "Instructions" });
-      await expect(instructions.getByRole("heading", { name: "Colour key" })).toBeVisible();
-      await expect(instructions.getByRole("heading", { name: "Toe", exact: true })).toBeVisible();
+      await expect(
+        instructions.getByRole("heading", { name: "Colour key" }),
+      ).toBeVisible();
+      await expect(
+        instructions.getByRole("heading", { name: "Toe", exact: true }),
+      ).toBeVisible();
       await expect(instructions.getByText(/Materials:/)).toHaveCount(0);
     }
   });
@@ -302,10 +344,16 @@ test("hat plan, unified chart, decrease moves and two-axis preview work together
 
   await page.getByRole("button", { name: "Instructions", exact: true }).click();
   const instructions = page.getByRole("dialog", { name: "Instructions" });
-  await expect(instructions.getByRole("heading", { name: "Colour key" })).toBeVisible();
+  await expect(
+    instructions.getByRole("heading", { name: "Colour key" }),
+  ).toBeVisible();
   await expect(instructions.getByText(/Materials:/)).toHaveCount(0);
-  const crownRounds = instructions.getByRole("list", { name: "Written crown rounds" });
-  await expect(crownRounds.getByRole("listitem").first()).toContainText("No decreases");
+  const crownRounds = instructions.getByRole("list", {
+    name: "Written crown rounds",
+  });
+  await expect(crownRounds.getByRole("listitem").first()).toContainText(
+    "No decreases",
+  );
   await expect(crownRounds.getByRole("listitem").nth(1)).toContainText("CDD");
   await expect(crownRounds.getByRole("listitem").nth(1)).toContainText("(CC1)");
   await page.getByRole("button", { name: "Close instructions" }).click();

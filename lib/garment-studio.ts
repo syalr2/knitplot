@@ -141,7 +141,9 @@ export function sockFootLengthFromRounds(
   rowGauge: number,
   heel: Heel,
 ) {
-  return ((footRounds + sockHeelLengthAllowance(stitches, heel)) * 10) / rowGauge;
+  return (
+    ((footRounds + sockHeelLengthAllowance(stitches, heel)) * 10) / rowGauge
+  );
 }
 
 export function plannedSockFootRows(
@@ -388,41 +390,86 @@ export function hatCrownPlanMatches(a: ChartDocument, b: ChartDocument) {
   if (a.garment?.kind !== "hat" || b.garment?.kind !== "hat") return false;
   const first = a.width * a.garment.repeats;
   const next = b.width * b.garment.repeats;
-  if (first !== next || (a.garment.crownStyle ?? "spiral") !== (b.garment.crownStyle ?? "spiral")) return false;
+  if (
+    first !== next ||
+    (a.garment.crownStyle ?? "spiral") !== (b.garment.crownStyle ?? "spiral")
+  )
+    return false;
   const left = hatCrownPlan(a.garment, first);
   const right = hatCrownPlan(b.garment, next);
-  return left.startOffset === right.startOffset && left.counts.join() === right.counts.join();
+  return (
+    left.startOffset === right.startOffset &&
+    left.counts.join() === right.counts.join()
+  );
 }
 
-export function hatPlanTrimsArtwork(chart: ChartDocument, draft: ChartDocument) {
+export function hatPlanTrimsArtwork(
+  chart: ChartDocument,
+  draft: ChartDocument,
+) {
   const a = garmentChartLayout(chart);
   const b = garmentChartLayout(draft);
   if (a?.settings.kind !== "hat" || b?.settings.kind !== "hat") return false;
   if (hatCrownColours(chart) && !hatCrownPlanMatches(chart, draft)) return true;
   const slice = (start: number, end: number) => ({
-    ...chart, height: end - start,
+    ...chart,
+    height: end - start,
     cells: chart.cells.slice(start, end),
     stitchActions: chart.stitchActions?.slice(start, end),
     stitchCellColors: chart.stitchCellColors?.slice(start, end),
   });
-  return sockPlanTrimsArtwork(slice(0, a.bodyRows), draft.width, b.bodyRows, 0, "end") ||
-    sockPlanTrimsArtwork(slice(a.bodyRows, chart.height), draft.width, b.brimRows, 0, "end");
+  return (
+    sockPlanTrimsArtwork(
+      slice(0, a.bodyRows),
+      draft.width,
+      b.bodyRows,
+      0,
+      "end",
+    ) ||
+    sockPlanTrimsArtwork(
+      slice(a.bodyRows, chart.height),
+      draft.width,
+      b.brimRows,
+      0,
+      "end",
+    )
+  );
 }
 
-export function reviseHatChart(chart: ChartDocument, draft: ChartDocument): ChartDocument {
+export function reviseHatChart(
+  chart: ChartDocument,
+  draft: ChartDocument,
+): ChartDocument {
   const a = garmentChartLayout(chart);
   const b = garmentChartLayout(draft);
   if (a?.settings.kind !== "hat" || b?.settings.kind !== "hat") return chart;
   const { width, height } = draft;
   const main = chart.palette[0].id;
-  const brim = chart.palette.some(({ id }) => id === b.settings.brimYarn) ? b.settings.brimYarn : main;
-  const resize = <T,>(rows: T[][], fill: T) => [
-    ...resizeCellsCentered(rows.slice(0, a.bodyRows), width, b.bodyRows, fill, "end"),
-    ...(b.brimRows ? resizeCellsCentered(rows.slice(a.bodyRows), width, b.brimRows, fill, "end") : []),
+  const brim = chart.palette.some(({ id }) => id === b.settings.brimYarn)
+    ? b.settings.brimYarn
+    : main;
+  const resize = <T>(rows: T[][], fill: T) => [
+    ...resizeCellsCentered(
+      rows.slice(0, a.bodyRows),
+      width,
+      b.bodyRows,
+      fill,
+      "end",
+    ),
+    ...(b.brimRows
+      ? resizeCellsCentered(
+          rows.slice(a.bodyRows),
+          width,
+          b.brimRows,
+          fill,
+          "end",
+        )
+      : []),
   ];
   const cells = resize(chart.cells, main);
   if (b.brimRows && !a.brimRows)
-    for (let r = b.bodyRows; r < height; r++) cells[r] = Array<string>(width).fill(brim);
+    for (let r = b.bodyRows; r < height; r++)
+      cells[r] = Array<string>(width).fill(brim);
   return {
     ...chart,
     width,
@@ -433,11 +480,17 @@ export function reviseHatChart(chart: ChartDocument, draft: ChartDocument): Char
     gaugeMeasure: draft.gaugeMeasure,
     garment: {
       ...b.settings,
-      crownColours: hatCrownPlanMatches(chart, draft) ? hatCrownColours(chart) : undefined,
+      crownColours: hatCrownPlanMatches(chart, draft)
+        ? hatCrownColours(chart)
+        : undefined,
     },
     cells,
-    stitchActions: chart.stitchActions ? resize(chart.stitchActions, "knit") : undefined,
-    stitchCellColors: chart.stitchCellColors ? resize(chart.stitchCellColors, null) : undefined,
+    stitchActions: chart.stitchActions
+      ? resize(chart.stitchActions, "knit")
+      : undefined,
+    stitchCellColors: chart.stitchCellColors
+      ? resize(chart.stitchCellColors, null)
+      : undefined,
     guides: { ...chart.guides, repeatWidth: width, repeatHeight: height },
   };
 }
@@ -722,17 +775,21 @@ export function hatCrown(
   const requested = placement?.decreaseRounds;
   const offset = placement?.startOffset ?? 0;
   const validOffset = Number.isInteger(offset) && offset >= 0 && offset < width;
-  const placementError =
-    !validOffset
-      ? `Shift the crown by 0 to ${width - 1} stitches within one section.`
-      : requested !== undefined && requested.length !== steps
-        ? `Enter exactly ${steps} decrease rounds for this crown.`
-        : requested?.some((value, i) => {
+  const placementError = !validOffset
+    ? `Shift the crown by 0 to ${width - 1} stitches within one section.`
+    : requested !== undefined && requested.length !== steps
+      ? `Enter exactly ${steps} decrease rounds for this crown.`
+      : requested?.some((value, i) => {
             const gap = value - (requested[i - 1] ?? 0);
-            return !Number.isInteger(value) || value > MAX_CHART_ROWS || gap < 1 || gap > MAX_HAT_PLAIN_GAP + 1;
+            return (
+              !Number.isInteger(value) ||
+              value > MAX_CHART_ROWS ||
+              gap < 1 ||
+              gap > MAX_HAT_PLAIN_GAP + 1
+            );
           })
-          ? `List the decrease rounds in increasing order, with at most ${MAX_HAT_PLAIN_GAP} plain rounds before or between decreases.`
-          : undefined;
+        ? `List the decrease rounds in increasing order, with at most ${MAX_HAT_PLAIN_GAP} plain rounds before or between decreases.`
+        : undefined;
   const customRounds = !placementError ? requested : undefined;
   const decreaseRounds = customRounds ?? suggestedRounds;
   const counts = [stitches];
@@ -922,7 +979,10 @@ export function hatInstructions(settings: {
     stitches,
     settings.crownStyle,
     settings.spiralPlainRounds,
-    { decreaseRounds: settings.crownDecreaseRounds, startOffset: settings.crownStartOffset },
+    {
+      decreaseRounds: settings.crownDecreaseRounds,
+      startOffset: settings.crownStartOffset,
+    },
   );
   const paired = settings.crownStyle === "paired";
   const centred = settings.crownStyle === "centred";
@@ -956,8 +1016,14 @@ export function hatInstructions(settings: {
       text: [
         `${crown.startOffset ? `Before Crown Round 1, knit ${crown.startOffset} stitch${crown.startOffset === 1 ? "" : "es"} in MC and move the beginning-of-round marker here. ` : ""}Divide the hat into ${crown.wedges} sections of ${crown.width} stitches, starting at the beginning-of-round marker. Place a marker between sections and slip the markers as you come to them.`,
         `Work the ${crown.rounds} crown rounds below in order. Switch to double-pointed needles or magic loop when the stitches no longer fit comfortably on your circular needle.`,
-        settings.crownColourwork ? "Use MC unless marked otherwise. A colour in parentheses beside a decrease is the yarn for the new stitch, not for the stitches it consumes." : "Work the crown in MC.",
-        centred ? "CDD: Slip the next 2 stitches together knitwise, knit 1, then pass both slipped stitches over the knit stitch (2 stitches decreased)." : paired ? "SSK: Slip 2 stitches knitwise, one at a time, then knit them together through the back loops. K2tog: Knit the next 2 stitches together." : "K2tog: Knit the next 2 stitches together.",
+        settings.crownColourwork
+          ? "Use MC unless marked otherwise. A colour in parentheses beside a decrease is the yarn for the new stitch, not for the stitches it consumes."
+          : "Work the crown in MC.",
+        centred
+          ? "CDD: Slip the next 2 stitches together knitwise, knit 1, then pass both slipped stitches over the knit stitch (2 stitches decreased)."
+          : paired
+            ? "SSK: Slip 2 stitches knitwise, one at a time, then knit them together through the back loops. K2tog: Knit the next 2 stitches together."
+            : "K2tog: Knit the next 2 stitches together.",
       ].join("\n"),
     },
     {
@@ -968,7 +1034,8 @@ export function hatInstructions(settings: {
   return {
     sections,
     error:
-      crown.placementError ?? (chartRows > bodyRounds
+      crown.placementError ??
+      (chartRows > bodyRounds
         ? "The chart is taller than the hat body. Add height or reduce chart rounds."
         : undefined),
   };

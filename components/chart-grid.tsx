@@ -362,13 +362,14 @@ export function ChartGrid({
       <div
         className="chart-content"
         style={{
-          width: garmentChart && !fitHeight
-            ? `max(100%, ${Math.round(29 + document.width * 11 * (zoom / 100))}px)`
-            : readOnly
-              ? `min(${zoom}%, calc(29px + var(--readonly-chart-fit-height, 500px) * ${(document.width * aspect * zoom) / (document.height * 100)}))`
-              : fitHeight
-                ? `min(${zoom}%, calc(29px + var(--chart-fit-height) * ${(document.width * aspect * zoom) / ((fitHeightRows ?? document.height) * 100)}))`
-                : `${zoom}%`,
+          width:
+            garmentChart && !fitHeight
+              ? `max(100%, ${Math.round(29 + document.width * 11 * (zoom / 100))}px)`
+              : readOnly
+                ? `min(${zoom}%, calc(29px + var(--readonly-chart-fit-height, 500px) * ${(document.width * aspect * zoom) / (document.height * 100)}))`
+                : fitHeight
+                  ? `min(${zoom}%, calc(29px + var(--chart-fit-height) * ${(document.width * aspect * zoom) / ((fitHeightRows ?? document.height) * 100)}))`
+                  : `${zoom}%`,
         }}
       >
         <div

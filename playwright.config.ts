@@ -18,7 +18,13 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testMatch: ["editor.spec.ts", "selection.spec.ts"],
+      testMatch: [
+        "editor.spec.ts",
+        "selection.spec.ts",
+        "hat-studio.spec.ts",
+        "sidebar-layout.spec.ts",
+        "topbar-layout.spec.ts",
+      ],
       use: { ...devices["Desktop Chrome"] },
     },
     {

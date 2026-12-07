@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// Hat Studio is deliberately excluded from the public production build.
+// A quick local suite against the development server.
 export default defineConfig({
   testDir: "./e2e",
   testMatch: [

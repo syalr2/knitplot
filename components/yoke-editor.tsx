@@ -410,311 +410,342 @@ export function YokeEditor({
           onRecalculate={(measurements) => setPlanning({ measurements })}
         />
       </aside>
-      <StudioChartStack className={`chart-stack${narrowChart && (view === "chart" || (view === "repeat" && !sideways)) ? " chart-stack--side-preview" : ""}`}>
+      <StudioChartStack
+        className={`chart-stack${narrowChart && (view === "chart" || (view === "repeat" && !sideways)) ? " chart-stack--side-preview" : ""}`}
+      >
         <section className="editor panel yoke-editor-panel">
           <div className="chart-editor-controls">
-          <YokeDrawingTools
-            tools={tools}
-            moveIncreaseUnavailable={moveIncreaseUnavailable}
-            color={color}
-            onErase={() => stitches.setAction(null)}
-            selectionMode={selectionMode}
-            onSelectionMode={(mode) => {
-              if (mode !== selectionMode) tools.setSelection(null);
-              setSelectionMode(mode);
-            }}
-            onToolChange={chooseTool}
-            onMoveSelection={moveSelectionInView}
-            selectionLabel={
-              stitches.action ? `Apply ${stitches.label}` : undefined
-            }
-            onFillSelection={
-              stitches.action
-                ? () => stitches.applySelection(tools.selection)
-                : undefined
-            }
-          />
-          {pickingYarn ? (
-            <p className="yoke-edit-note" role="status">
-              Click a stitch to pick its yarn colour. Press Esc to cancel.
-            </p>
-          ) : null}
-          <div className="chart-editor-view-controls">
-          <div
-            className="yoke-view-tabs"
-            data-tour="yoke-views"
-            role="group"
-            aria-label="Yoke drawing view"
-          >
-            <div className="tool-group" role="group" aria-label="Yoke views">
-              {(
-                [
-                  ["chart", "Chart", "Standard chart"],
-                  ["repeat", "Repeat", "One repeat"],
-                  ["front", "Half", "Half yoke"],
-                  ["whole", "Whole", "Whole yoke"],
-                ] as const
-              ).map(([value, label, fullLabel]) => (
-                <button
-                  key={value}
-                  aria-label={fullLabel}
-                  title={fullLabel}
-                  className={
-                    view === value || (value === "front" && view === "back")
-                      ? "active"
-                      : ""
-                  }
-                  aria-pressed={
-                    view === value || (value === "front" && view === "back")
-                  }
-                  onClick={() => setView(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {view === "front" || view === "back" ? (
-              <select
-                aria-label="Half-yoke side"
-                value={view}
-                onChange={(event) =>
-                  setView(event.target.value as "front" | "back")
-                }
-              >
-                <option value="front">Front-facing half</option>
-                <option value="back">Back-facing half</option>
-              </select>
+            <YokeDrawingTools
+              tools={tools}
+              moveIncreaseUnavailable={moveIncreaseUnavailable}
+              color={color}
+              onErase={() => stitches.setAction(null)}
+              selectionMode={selectionMode}
+              onSelectionMode={(mode) => {
+                if (mode !== selectionMode) tools.setSelection(null);
+                setSelectionMode(mode);
+              }}
+              onToolChange={chooseTool}
+              onMoveSelection={moveSelectionInView}
+              selectionLabel={
+                stitches.action ? `Apply ${stitches.label}` : undefined
+              }
+              onFillSelection={
+                stitches.action
+                  ? () => stitches.applySelection(tools.selection)
+                  : undefined
+              }
+            />
+            {pickingYarn ? (
+              <p className="yoke-edit-note" role="status">
+                Click a stitch to pick its yarn colour. Press Esc to cancel.
+              </p>
             ) : null}
-            {view === "repeat" ? (
-              <div className="yoke-repeat-navigation">
+            <div className="chart-editor-view-controls">
+              <div
+                className="yoke-view-tabs"
+                data-tour="yoke-views"
+                role="group"
+                aria-label="Yoke drawing view"
+              >
                 <div
                   className="tool-group"
                   role="group"
-                  aria-label="Repeat orientation"
+                  aria-label="Yoke views"
                 >
-                  <button
-                    className={!sideways ? "active" : ""}
-                    aria-pressed={!sideways}
-                    onClick={() => {
-                      setSideways(false);
-                      setFitRequest((value) => value + 1);
-                    }}
-                  >
-                    Upright
-                  </button>
-                  <button
-                    className={sideways ? "active" : ""}
-                    aria-pressed={sideways}
-                    onClick={() => {
-                      setSideways(true);
-                      setFitRequest((value) => value + 1);
-                    }}
-                  >
-                    Sideways
-                  </button>
+                  {(
+                    [
+                      ["chart", "Chart", "Standard chart"],
+                      ["repeat", "Repeat", "One repeat"],
+                      ["front", "Half", "Half yoke"],
+                      ["whole", "Whole", "Whole yoke"],
+                    ] as const
+                  ).map(([value, label, fullLabel]) => (
+                    <button
+                      key={value}
+                      aria-label={fullLabel}
+                      title={fullLabel}
+                      className={
+                        view === value || (value === "front" && view === "back")
+                          ? "active"
+                          : ""
+                      }
+                      aria-pressed={
+                        view === value || (value === "front" && view === "back")
+                      }
+                      onClick={() => setView(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
+                {view === "front" || view === "back" ? (
+                  <select
+                    aria-label="Half-yoke side"
+                    value={view}
+                    onChange={(event) =>
+                      setView(event.target.value as "front" | "back")
+                    }
+                  >
+                    <option value="front">Front-facing half</option>
+                    <option value="back">Back-facing half</option>
+                  </select>
+                ) : null}
+                {view === "repeat" ? (
+                  <div className="yoke-repeat-navigation">
+                    <div
+                      className="tool-group"
+                      role="group"
+                      aria-label="Repeat orientation"
+                    >
+                      <button
+                        className={!sideways ? "active" : ""}
+                        aria-pressed={!sideways}
+                        onClick={() => {
+                          setSideways(false);
+                          setFitRequest((value) => value + 1);
+                        }}
+                      >
+                        Upright
+                      </button>
+                      <button
+                        className={sideways ? "active" : ""}
+                        aria-pressed={sideways}
+                        onClick={() => {
+                          setSideways(true);
+                          setFitRequest((value) => value + 1);
+                        }}
+                      >
+                        Sideways
+                      </button>
+                    </div>
+                    <button
+                      className="secondary-button"
+                      aria-label="Fit whole repeat"
+                      title="Fit whole repeat"
+                      onClick={() => setFitRequest((value) => value + 1)}
+                    >
+                      Fit
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+              <YokeRepeatControls
+                count={project.measurements.repeats}
+                tools={tools}
+              />
+            </div>
+            {moving && (moveIncreaseUnavailable || move.source) ? (
+              <div className="increase-move-hint">
+                <span className="yoke-hint">
+                  {moveIncreaseUnavailable ??
+                    "Point at a cell to preview, then click to place."}
+                </span>
+                {move.source ? (
+                  <button onClick={move.cancel}>Cancel move</button>
+                ) : null}
+                {move.source ? (
+                  <button disabled={!move.chart} onClick={move.apply}>
+                    Apply move
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {move.error ? (
+              <p className="error-message increase-move-hint" role="alert">
+                {move.error}
+              </p>
+            ) : null}
+            {stitches.error ? <p role="alert">{stitches.error}</p> : null}
+            {tools.error ? (
+              <p role="alert" className="error-message">
+                {tools.error}
+              </p>
+            ) : null}
+            {stitches.draft.edits.length || stitches.draft.future.length ? (
+              <div
+                className="yoke-pending-shaping"
+                role="region"
+                aria-label="Pending shaping changes"
+              >
+                <span>
+                  {stitches.draft.edits.length} pending shaping edits · not
+                  applied yet
+                </span>
                 <button
                   className="secondary-button"
-                  aria-label="Fit whole repeat"
-                  title="Fit whole repeat"
-                  onClick={() => setFitRequest((value) => value + 1)}
+                  disabled={!stitches.draft.past.length}
+                  onClick={stitches.undoDraft}
                 >
-                  Fit
+                  Undo shaping edit
+                </button>
+                <button
+                  className="secondary-button"
+                  disabled={!stitches.draft.future.length}
+                  onClick={stitches.redoDraft}
+                >
+                  Redo shaping edit
+                </button>
+                <button className="secondary-button" onClick={stitches.discard}>
+                  Discard shaping edits
+                </button>
+                <button
+                  className="primary-button"
+                  disabled={!stitches.draft.edits.length}
+                  onClick={stitches.review}
+                >
+                  Review shaping changes
                 </button>
               </div>
             ) : null}
           </div>
-          <YokeRepeatControls
-            count={project.measurements.repeats}
-            tools={tools}
-          />
-          </div>
-          {moving && (moveIncreaseUnavailable || move.source) ? (
-            <div className="increase-move-hint">
-              <span className="yoke-hint">
-                {moveIncreaseUnavailable ??
-                  "Point at a cell to preview, then click to place."}
-              </span>
-              {move.source ? (
-                <button onClick={move.cancel}>Cancel move</button>
-              ) : null}
-              {move.source ? (
-                <button disabled={!move.chart} onClick={move.apply}>
-                  Apply move
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-          {move.error ? (
-            <p className="error-message increase-move-hint" role="alert">
-              {move.error}
-            </p>
-          ) : null}
-          {stitches.error ? <p role="alert">{stitches.error}</p> : null}
-          {tools.error ? (
-            <p role="alert" className="error-message">
-              {tools.error}
-            </p>
-          ) : null}
-          {stitches.draft.edits.length || stitches.draft.future.length ? (
-            <div
-              className="yoke-pending-shaping"
-              role="region"
-              aria-label="Pending shaping changes"
-            >
-              <span>
-                {stitches.draft.edits.length} pending shaping edits · not
-                applied yet
-              </span>
-              <button
-                className="secondary-button"
-                disabled={!stitches.draft.past.length}
-                onClick={stitches.undoDraft}
-              >
-                Undo shaping edit
-              </button>
-              <button
-                className="secondary-button"
-                disabled={!stitches.draft.future.length}
-                onClick={stitches.redoDraft}
-              >
-                Redo shaping edit
-              </button>
-              <button className="secondary-button" onClick={stitches.discard}>
-                Discard shaping edits
-              </button>
-              <button
-                className="primary-button"
-                disabled={!stitches.draft.edits.length}
-                onClick={stitches.review}
-              >
-                Review shaping changes
-              </button>
-            </div>
-          ) : null}
-          </div>
           <div className="chart-editor-drawing">
-          <div className="chart-display-bar">
-            <div className="chart-display-tools">
-              <ChartBarActions
-                transformLabel={tools.selection ? "Transform selection" : "Transform design"}
-                transforms={[{
-                  icon: "↔",
-                  label: tools.selection ? "Mirror selection left to right" : "Mirror design left to right",
-                  title: tools.selection ? "Mirror selection" : tools.allRepeats ? "Mirror the whole yoke"
-                    : tools.group.length > 1 ? "Mirror each repeat in the group" : `Mirror repeat ${tools.repeatNumber} only`,
-                  onClick: () => tools.transform("horizontal"),
-                }]}
-                undo={() => history("undo")} redo={() => history("redo")} canUndo={canUndo} canRedo={canRedo}
+            <div className="chart-display-bar">
+              <div className="chart-display-tools">
+                <ChartBarActions
+                  transformLabel={
+                    tools.selection ? "Transform selection" : "Transform design"
+                  }
+                  transforms={[
+                    {
+                      icon: "↔",
+                      label: tools.selection
+                        ? "Mirror selection left to right"
+                        : "Mirror design left to right",
+                      title: tools.selection
+                        ? "Mirror selection"
+                        : tools.allRepeats
+                          ? "Mirror the whole yoke"
+                          : tools.group.length > 1
+                            ? "Mirror each repeat in the group"
+                            : `Mirror repeat ${tools.repeatNumber} only`,
+                      onClick: () => tools.transform("horizontal"),
+                    },
+                  ]}
+                  undo={() => history("undo")}
+                  redo={() => history("redo")}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
+                />
+                {onFlipView && (
+                  <DrawingOrientationButton
+                    compact
+                    upsideDown={upsideDown}
+                    onToggle={onFlipView}
+                  />
+                )}
+              </div>
+              <YokeChartZoom
+                zoom={visibleZoom}
+                minimumZoom={view === "chart" ? 100 : 1}
+                setZoom={setZoom}
               />
-              {onFlipView && (
-                <DrawingOrientationButton compact upsideDown={upsideDown} onToggle={onFlipView} />
+            </div>
+            <div className="chart-paint-stage">
+              {view === "chart" ? (
+                <YokeStandardChart
+                  upsideDown={upsideDown}
+                  project={project}
+                  zoom={visibleZoom}
+                  selectedColor={tools.tool === "eraser" ? 0 : color}
+                  drawing={
+                    move.chart
+                      ? { ...stitches.markedDrawing, document: move.chart }
+                      : floatingDrawing
+                        ? {
+                            ...stitches.markedDrawing,
+                            document: {
+                              ...stitches.markedDrawing.document,
+                              cells: floatingDrawing.cells,
+                              stitchCellColors:
+                                floatingDrawing.stitchCellColors,
+                            },
+                          }
+                        : stitches.markedDrawing
+                  }
+                  tool={
+                    tools.tool === "row-fill"
+                      ? "fill"
+                      : tools.tool === "move-increase"
+                        ? "pencil"
+                        : tools.tool
+                  }
+                  onCellPick={moving ? move.click : undefined}
+                  onYarnPick={pickingYarn ? pickYarn : undefined}
+                  onElementSelect={selectingElement ? selectElement : undefined}
+                  onSelectionMove={tools.moveSelection}
+                  onSelectionResize={(size) =>
+                    tools.edit({ type: "resize", ...size })
+                  }
+                  onCellPoint={moving ? move.pointAt : undefined}
+                  moveTarget={move.target}
+                  selection={
+                    move.source
+                      ? {
+                          startRow: move.source.row,
+                          endRow: move.source.row,
+                          startColumn: move.source.column,
+                          endColumn: move.source.column,
+                        }
+                      : (tools.floating?.selection ?? tools.selection)
+                  }
+                  onSelectionChange={tools.setSelection}
+                  onPaint={(row, column) => tools.paint(row, column, color)}
+                  onChartPaint={
+                    stitches.action
+                      ? (row, column) =>
+                          stitches.collectChart(
+                            row,
+                            column,
+                            tools.tool === "fill" || tools.tool === "row-fill",
+                          )
+                      : undefined
+                  }
+                  onStrokeStart={beginStroke}
+                  onStrokeEnd={stitches.action ? stitches.finish : undefined}
+                />
+              ) : (
+                <YokeCanvas
+                  fitOnRepeatEntry={narrowChart}
+                  upsideDown={upsideDown}
+                  sideways={sideways}
+                  fitRequest={view === "repeat" ? fitRequest : 0}
+                  onZoomChange={setZoom}
+                  marks={stitches.marks}
+                  project={tools.floating?.project ?? project}
+                  view={view}
+                  zoom={zoom}
+                  repeat={tools.repeat}
+                  select={tools.tool === "select"}
+                  selection={tools.floating?.selection ?? tools.selection}
+                  onSelectionChange={tools.setSelection}
+                  onCellPick={
+                    pickingYarn
+                      ? (point) =>
+                          pickYarn(
+                            tools.drawing.document.cells[point.row][
+                              point.column
+                            ],
+                          )
+                      : selectingElement
+                        ? selectElement
+                        : undefined
+                  }
+                  highlight={!tools.allRepeats}
+                  onPaint={(row, column) =>
+                    stitches.action
+                      ? stitches.paint(
+                          row,
+                          column,
+                          tools.tool === "fill" || tools.tool === "row-fill",
+                        )
+                      : tools.paint(row, column, color)
+                  }
+                  onStrokeStart={beginStroke}
+                  onStrokeEnd={stitches.action ? stitches.finish : undefined}
+                />
               )}
             </div>
-            <YokeChartZoom zoom={visibleZoom} minimumZoom={view === "chart" ? 100 : 1} setZoom={setZoom} />
-          </div>
-          <div className="chart-paint-stage">
-          {view === "chart" ? (
-            <YokeStandardChart
-              upsideDown={upsideDown}
-              project={project}
-              zoom={visibleZoom}
-              selectedColor={tools.tool === "eraser" ? 0 : color}
-              drawing={
-                move.chart
-                  ? { ...stitches.markedDrawing, document: move.chart }
-                  : floatingDrawing
-                    ? {
-                        ...stitches.markedDrawing,
-                        document: {
-                          ...stitches.markedDrawing.document,
-                          cells: floatingDrawing.cells,
-                          stitchCellColors: floatingDrawing.stitchCellColors,
-                        },
-                      }
-                    : stitches.markedDrawing
-              }
-              tool={
-                tools.tool === "row-fill"
-                  ? "fill"
-                  : tools.tool === "move-increase"
-                    ? "pencil"
-                    : tools.tool
-              }
-              onCellPick={moving ? move.click : undefined}
-              onYarnPick={pickingYarn ? pickYarn : undefined}
-              onElementSelect={selectingElement ? selectElement : undefined}
-              onSelectionMove={tools.moveSelection}
-              onSelectionResize={(size) =>
-                tools.edit({ type: "resize", ...size })
-              }
-              onCellPoint={moving ? move.pointAt : undefined}
-              moveTarget={move.target}
-              selection={
-                move.source
-                  ? {
-                      startRow: move.source.row,
-                      endRow: move.source.row,
-                      startColumn: move.source.column,
-                      endColumn: move.source.column,
-                    }
-                  : (tools.floating?.selection ?? tools.selection)
-              }
-              onSelectionChange={tools.setSelection}
-              onPaint={(row, column) => tools.paint(row, column, color)}
-              onChartPaint={
-                stitches.action
-                  ? (row, column) =>
-                      stitches.collectChart(
-                        row,
-                        column,
-                        tools.tool === "fill" || tools.tool === "row-fill",
-                      )
-                  : undefined
-              }
-              onStrokeStart={beginStroke}
-              onStrokeEnd={stitches.action ? stitches.finish : undefined}
-            />
-          ) : (
-            <YokeCanvas
-              fitOnRepeatEntry={narrowChart}
-              upsideDown={upsideDown}
-              sideways={sideways}
-              fitRequest={view === "repeat" ? fitRequest : 0}
-              onZoomChange={setZoom}
-              marks={stitches.marks}
-              project={tools.floating?.project ?? project}
-              view={view}
-              zoom={zoom}
-              repeat={tools.repeat}
-              select={tools.tool === "select"}
-              selection={tools.floating?.selection ?? tools.selection}
-              onSelectionChange={tools.setSelection}
-              onCellPick={
-                pickingYarn
-                  ? (point) =>
-                      pickYarn(
-                        tools.drawing.document.cells[point.row][point.column],
-                      )
-                  : selectingElement
-                    ? selectElement
-                    : undefined
-              }
-              highlight={!tools.allRepeats}
-              onPaint={(row, column) =>
-                stitches.action
-                  ? stitches.paint(
-                      row,
-                      column,
-                      tools.tool === "fill" || tools.tool === "row-fill",
-                    )
-                  : tools.paint(row, column, color)
-              }
-              onStrokeStart={beginStroke}
-              onStrokeEnd={stitches.action ? stitches.finish : undefined}
-            />
-          )}
-          </div>
           </div>
         </section>
         {children}
