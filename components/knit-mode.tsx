@@ -61,6 +61,7 @@ const KNIT_ZOOM_LEVELS = [100, 150, 200, 300, 400, 600] as const;
 
 type Props = {
   document: ChartDocument;
+  hatCrownStart?: { round: number; offset: number };
   progress: KnitProgress;
   onProgressChange: (progress: KnitProgress) => void;
   onSettingsChange: (settings: InstructionSettings) => void;
@@ -133,6 +134,7 @@ const wakeLockAvailable = () => "wakeLock" in navigator;
 
 export function KnitMode({
   document,
+  hatCrownStart,
   progress,
   onProgressChange,
   onSettingsChange,
@@ -153,10 +155,13 @@ export function KnitMode({
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const yoke = document.yoke;
   const sock = document.garment?.kind === "sock" ? document.garment : null;
+  const hat = document.garment?.kind === "hat";
+  const allowFlatChartOptions = !yoke && !sock && !hat;
+  const showShapingYarn = Boolean(yoke) || hat;
   const model = useMemo(() => (yoke ? yokeKnitModel(yoke) : null), [yoke]);
   const region = useMemo(
-    () => knitRegion(document, !yoke && !sock && progress.trimBorder),
-    [document, yoke, sock, progress.trimBorder],
+    () => knitRegion(document, allowFlatChartOptions && progress.trimBorder),
+    [document, allowFlatChartOptions, progress.trimBorder],
   );
   const sectionColumns = progress.sectionColumns ?? 100;
   const pages = useMemo(
@@ -278,7 +283,7 @@ export function KnitMode({
     : clamp(progress.stitch, 0, orderedRowSteps.length);
   const activeStep = stitch > 0 ? orderedRowSteps[stitch - 1] : undefined;
   const activeStepLabel = activeStep
-    ? workedStepLabel(activeDocument, activeStep, Boolean(yoke))
+    ? workedStepLabel(activeDocument, activeStep, showShapingYarn)
     : "";
   const activeStepMath = activeStep
     ? stitchActionMath(activeStep.action)
@@ -291,7 +296,7 @@ export function KnitMode({
     aspect;
   const marker =
     MARKERS.find((choice) => choice.id === progress.markerStyle) ?? MARKERS[1];
-  const sequence = rowSequence(activeDocument, orderedRowSteps, Boolean(yoke));
+  const sequence = rowSequence(activeDocument, orderedRowSteps, showShapingYarn);
   const workSection = workIndex(row, section);
   const position = { row, section: workSection, stitch };
   const nextYokeStep =
@@ -517,7 +522,7 @@ export function KnitMode({
         Previous{" "}
         {previousPage?.row === row && previousPage.section !== section
           ? "section"
-          : yoke || sock
+          : yoke || sock || hat
             ? "round"
             : "row"}
       </button>
@@ -533,7 +538,7 @@ export function KnitMode({
         Next{" "}
         {nextPage?.row === row && nextPage.section !== section
           ? "section"
-          : yoke || sock
+          : yoke || sock || hat
             ? "round"
             : "row"}
       </button>
@@ -1043,7 +1048,7 @@ export function KnitMode({
                 Go to marker
               </button>
             ) : null}
-            {!yoke && !sock ? (
+            {allowFlatChartOptions ? (
               <>
                 <div
                   className={`knit-mode-settings-grid ${isDuplicate ? "single" : ""}`}
@@ -1119,7 +1124,7 @@ export function KnitMode({
                 </button>
               ))}
             </div>
-            {!yoke && !sock && progress.trimBorder && !region.trimmed ? (
+            {allowFlatChartOptions && progress.trimBorder && !region.trimmed ? (
               <small>There is no empty outer border to trim.</small>
             ) : null}
           </div>
@@ -1171,6 +1176,14 @@ export function KnitMode({
                   : "Work the short-row heel before starting the foot chart."}
             </p>
           )}
+          {hatCrownStart && hatCrownStart.offset > 0 && row === hatCrownStart.round && (
+            <p className="knit-short-row-prelude">
+              Before Crown Round 1, knit {hatCrownStart.offset}{" "}
+              {hatCrownStart.offset === 1 ? "stitch" : "stitches"} in MC and
+              move the beginning-of-round marker here. Start at the right edge
+              of the first chart section.
+            </p>
+          )}
           {activeStep ? (
             <div
               className={`knit-current-step ${activeStep.action !== "knit" ? "shaping" : ""}`}
@@ -1189,7 +1202,7 @@ export function KnitMode({
                   {activeStepMath.consumes} stitch
                   {activeStepMath.consumes === 1 ? "" : "es"} in →{" "}
                   {activeStepMath.produces} out.
-                  {yoke ? "" : " This is not an MC stitch."}
+                  {showShapingYarn ? "" : " This is not an MC stitch."}
                 </small>
               ) : null}
             </div>

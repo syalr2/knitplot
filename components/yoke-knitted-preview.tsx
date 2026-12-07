@@ -6,6 +6,7 @@ import { yokeRepeatSides } from "@/lib/yoke-repeat-labels";
 import { ConnectedKnitPreview } from "./connected-knit-preview";
 import { YokePhotoSample } from "./yoke-photo-sample";
 import { SharePreview } from "./share-preview";
+import { PreviewZoom } from "./preview-zoom";
 import {
   fitsSweaterPhoto,
   SWEATER_PREVIEW_TOO_DEEP,
@@ -115,16 +116,20 @@ export function YokeKnittedPreview({
           ) : null}
           {sweaterUnavailable ? (
             <p role="status">{SWEATER_PREVIEW_TOO_DEEP}</p>
-          ) : view === "sweater" ? (
-            <YokePhotoSample document={document} canvasRef={canvasRef} />
           ) : (
-            <ConnectedKnitPreview
-              document={document}
-              canvasRef={canvasRef}
-              showDiagnostics={false}
-              yokeView={view}
-              yokeRepeat={view === "repeat" ? selectedRepeat : undefined}
-            />
+            <PreviewZoom>
+              {view === "sweater" ? (
+                <YokePhotoSample document={document} canvasRef={canvasRef} />
+              ) : (
+                <ConnectedKnitPreview
+                  document={document}
+                  canvasRef={canvasRef}
+                  showDiagnostics={false}
+                  yokeView={view}
+                  yokeRepeat={view === "repeat" ? selectedRepeat : undefined}
+                />
+              )}
+            </PreviewZoom>
           )}
         </div>
       ) : null}

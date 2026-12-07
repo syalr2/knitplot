@@ -1279,8 +1279,10 @@ export function ImageImporter({ document, onImport }: Props) {
             ) : null}
 
             <p className="import-note">
-              Creates a {finalWidth} × {finalHeight} stitch chart. You can edit
-              every stitch afterwards.
+              Creates a {finalWidth} × {finalHeight} stitch chart.
+              {document.garment
+                ? " It opens in a new tab. Copy the motif into your hat or sock chart without changing its shaping."
+                : " You can edit every stitch afterwards."}
             </p>
             {error ? (
               <p className="import-error" role="alert">

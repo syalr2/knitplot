@@ -1,6 +1,6 @@
 "use client";
 
-import { PointerEvent, useMemo, useRef, useState } from "react";
+import { PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { ChartPoint } from "@/lib/yoke-move-increase";
 import {
   cellAspectRatio,
@@ -49,6 +49,9 @@ type Props = {
   onElementSelect?: (point: ChartPoint) => void;
   onCellPoint?: (point: ChartPoint | null) => void;
   moveTarget?: ChartPoint;
+  garmentChart?: boolean;
+  sectionBreakRows?: readonly number[];
+  canPaint?: (row: number, column: number) => boolean;
 };
 
 export function ChartGrid({
@@ -75,9 +78,18 @@ export function ChartGrid({
   onElementSelect,
   onCellPoint,
   moveTarget,
+  garmentChart,
+  sectionBreakRows,
+  canPaint,
 }: Props) {
   const readOnly = !onPaint && !onCellPick;
   const svgRef = useRef<SVGSVGElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!garmentChart || !frameRef.current) return;
+    frameRef.current.scrollLeft = frameRef.current.scrollWidth;
+    frameRef.current.scrollTop = frameRef.current.scrollHeight;
+  }, [garmentChart]);
   const drawing = useRef(false);
   const strokeActive = useRef(false);
   const selecting = useRef(false);
@@ -211,6 +223,7 @@ export function ChartGrid({
       });
       return;
     }
+    if (canPaint && !canPaint(cell.row, cell.column)) return;
     onStrokeStart?.();
     strokeActive.current = true;
     const fill = tool === "fill" || tool === "row-fill";
@@ -342,17 +355,20 @@ export function ChartGrid({
 
   return (
     <div
-      className={`chart-frame${readOnly ? " chart-frame-readonly" : ""}${fitHeight ? " chart-frame-compact" : ""}`}
+      ref={frameRef}
+      className={`chart-frame${readOnly ? " chart-frame-readonly" : ""}${fitHeight ? " chart-frame-compact" : ""}${garmentChart ? " chart-frame-hat" : ""}`}
       data-tour={readOnly ? undefined : "chart-canvas"}
     >
       <div
         className="chart-content"
         style={{
-          width: readOnly
-            ? `min(${zoom}%, calc(29px + var(--readonly-chart-fit-height, 500px) * ${(document.width * aspect * zoom) / (document.height * 100)}))`
-            : fitHeight
-              ? `min(${zoom}%, calc(29px + var(--sock-grid-fit-height) * ${(document.width * aspect * zoom) / ((fitHeightRows ?? document.height) * 100)}))`
-              : `${zoom}%`,
+          width: garmentChart && !fitHeight
+            ? `max(100%, ${Math.round(29 + document.width * 11 * (zoom / 100))}px)`
+            : readOnly
+              ? `min(${zoom}%, calc(29px + var(--readonly-chart-fit-height, 500px) * ${(document.width * aspect * zoom) / (document.height * 100)}))`
+              : fitHeight
+                ? `min(${zoom}%, calc(29px + var(--chart-fit-height) * ${(document.width * aspect * zoom) / ((fitHeightRows ?? document.height) * 100)}))`
+                : `${zoom}%`,
         }}
       >
         <div
@@ -361,7 +377,10 @@ export function ChartGrid({
           style={{ gridTemplateColumns: `repeat(${document.width}, 1fr)` }}
         >
           {Array.from({ length: document.width }, (_, index) => {
-            const number = upsideDown ? document.width - index : index + 1;
+            const number =
+              upsideDown !== Boolean(garmentChart)
+                ? document.width - index
+                : index + 1;
             return (
               <span key={index}>{number % columnStep === 0 ? number : ""}</span>
             );
@@ -442,7 +461,11 @@ export function ChartGrid({
                     rowIndex,
                     columnIndex,
                   );
-                  if (action === "knit") return null;
+                  if (
+                    action === "knit" ||
+                    (garmentChart && action === "no-stitch")
+                  )
+                    return null;
                   const background = chartCellDisplayColor(
                     document,
                     rowIndex,
@@ -496,7 +519,11 @@ export function ChartGrid({
                   y1={row}
                   y2={row}
                   className={
-                    row % 5 === 0 ? "grid-line grid-line-major" : "grid-line"
+                    sectionBreakRows?.includes(row)
+                      ? "grid-line chart-section-break"
+                      : row % 5 === 0
+                        ? "grid-line grid-line-major"
+                        : "grid-line"
                   }
                   vectorEffect="non-scaling-stroke"
                 />

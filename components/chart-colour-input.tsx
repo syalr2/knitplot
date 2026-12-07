@@ -28,13 +28,28 @@ export function ChartColourInput({
   }, []);
 
   return (
-    <input
-      ref={input}
-      type="color"
-      aria-label={label}
-      value={draft}
-      onInput={(event) => setDraft(event.currentTarget.value)}
-      onBlur={() => setDraft(value)}
-    />
+    <span className="palette-colour-edit" title={label}>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        width="15"
+        height="15"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.45"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="m4 12.5-.75 4.25 4.25-.75 8.3-8.3a2.5 2.5 0 0 0-3.5-3.5zM11 5.5 14.5 9" />
+      </svg>
+      <input
+        ref={input}
+        type="color"
+        aria-label={label}
+        value={draft}
+        onInput={(event) => setDraft(event.currentTarget.value)}
+        onBlur={() => setDraft(value)}
+      />
+    </span>
   );
 }

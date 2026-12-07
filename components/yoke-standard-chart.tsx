@@ -5,6 +5,7 @@ import type { YokeProject } from "@/lib/yoke-project";
 import type { CellSelection, Tool } from "@/lib/chart";
 import { yokeDrawing } from "@/lib/yoke-editing";
 import type { ChartPoint } from "@/lib/yoke-move-increase";
+import { isTallNarrowChart } from "@/lib/compact-chart";
 
 export function YokeStandardChart({
   project,
@@ -59,6 +60,7 @@ export function YokeStandardChart({
   return (
     <div className="yoke-standard-chart">
       <ChartGrid
+        fitHeight={isTallNarrowChart(drawing.document)}
         yarnOnly
         upsideDown={upsideDown}
         document={drawing.document}

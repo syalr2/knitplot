@@ -3,6 +3,7 @@ import {
   createCells,
   copyStitchCellColors,
   defaultDocument,
+  MAX_CHART_ROWS,
   MAX_CHART_STITCHES,
   resizeCellsCentered,
   resizeStitchActionsCentered,
@@ -28,6 +29,7 @@ export type GarmentSettings = {
   repeats: number;
   trimRounds: number;
   footLength: number;
+  toeRounds?: number;
   footColourwork?: boolean;
   footChartRows?: number;
   heel: Heel;
@@ -37,6 +39,11 @@ export type GarmentSettings = {
   brim: Brim;
   brimYarn: string;
   crownStyle?: CrownStyle;
+  spiralPlainRounds?: number;
+  crownDecreaseRounds?: number[];
+  crownStartOffset?: number;
+  /** Crown rounds in knitting order, one yarn ID per live output stitch. */
+  crownColours?: string[][];
   brimRib?: EdgeStitch;
   cuffRib?: Exclude<EdgeStitch, "stockinette">;
 };
@@ -112,15 +119,41 @@ export function updateSockChartPart(
   };
 }
 
-export function plannedSockFootRows(
+function sockHeelLengthAllowance(stitches: number, heel: Heel) {
+  return heel === "forethought" ? sockShaping(stitches).wedgeRounds : 0;
+}
+
+export function sockFootRoundsIncludingToe(
   stitches: number,
   footLength: number,
   rowGauge: number,
   heel: Heel,
 ) {
-  return Math.round(
-    (footLength * rowGauge) / 10 -
-      sockShaping(stitches).wedgeRounds * (heel === "forethought" ? 2 : 1),
+  return (
+    Math.round((footLength * rowGauge) / 10) -
+    sockHeelLengthAllowance(stitches, heel)
+  );
+}
+
+export function sockFootLengthFromRounds(
+  stitches: number,
+  footRounds: number,
+  rowGauge: number,
+  heel: Heel,
+) {
+  return ((footRounds + sockHeelLengthAllowance(stitches, heel)) * 10) / rowGauge;
+}
+
+export function plannedSockFootRows(
+  stitches: number,
+  footLength: number,
+  rowGauge: number,
+  heel: Heel,
+  toeRounds?: number,
+) {
+  return (
+    sockFootRoundsIncludingToe(stitches, footLength, rowGauge, heel) -
+    sockToeSchedule(stitches, toeRounds).rounds
   );
 }
 
@@ -149,15 +182,25 @@ export function sockPlanTrimsArtwork(
   width: number,
   height: number,
   footRows = 0,
+  verticalAnchor: "center" | "end" = "center",
 ): boolean {
   if (sockPartRows(chart))
     return (
       sockPlanTrimsArtwork(sockChartPart(chart, "leg"), width, height) ||
-      sockPlanTrimsArtwork(sockChartPart(chart, "foot"), width, footRows)
+      sockPlanTrimsArtwork(
+        sockChartPart(chart, "foot"),
+        width,
+        footRows,
+        0,
+        "end",
+      )
     );
   if (width >= chart.width && height >= chart.height) return false;
   const left = -Math.floor((width - chart.width) / 2);
-  const top = -Math.floor((height - chart.height) / 2);
+  const top =
+    verticalAnchor === "end"
+      ? chart.height - height
+      : -Math.floor((height - chart.height) / 2);
   const main = chart.palette[0].id;
   return chart.cells.some((row, y) =>
     row.some(
@@ -182,6 +225,7 @@ export function reviseSockChart(chart: ChartDocument, draft: ChartDocument) {
     chart.height !== height ||
     oldFootRows !== footRows;
   const resizePart = (part: SockChartPart, rows: number) => {
+    const verticalAnchor = part === "foot" ? "end" : "center";
     const from =
       part === "foot" && !oldFootRows
         ? sockChartPart(draft, "foot")
@@ -190,7 +234,13 @@ export function reviseSockChart(chart: ChartDocument, draft: ChartDocument) {
       cells:
         part === "foot" && !oldFootRows
           ? createCells(width, rows, chart.palette[0].id)
-          : resizeCellsCentered(from.cells, width, rows, chart.palette[0].id),
+          : resizeCellsCentered(
+              from.cells,
+              width,
+              rows,
+              chart.palette[0].id,
+              verticalAnchor,
+            ),
       actions:
         resizeStitchActionsCentered(
           from.stitchActions,
@@ -198,12 +248,14 @@ export function reviseSockChart(chart: ChartDocument, draft: ChartDocument) {
           from.height,
           width,
           rows,
+          verticalAnchor,
         ) ?? knitRows(width, rows),
       colours: resizeCellsCentered(
         copyStitchCellColors(from),
         width,
         rows,
         null,
+        verticalAnchor,
       ),
     };
   };
@@ -329,6 +381,64 @@ export function garmentChartLayout(chart: ChartDocument) {
     stitchGauge,
     finished: fit.finished,
     valid,
+  };
+}
+
+export function hatCrownPlanMatches(a: ChartDocument, b: ChartDocument) {
+  if (a.garment?.kind !== "hat" || b.garment?.kind !== "hat") return false;
+  const first = a.width * a.garment.repeats;
+  const next = b.width * b.garment.repeats;
+  if (first !== next || (a.garment.crownStyle ?? "spiral") !== (b.garment.crownStyle ?? "spiral")) return false;
+  const left = hatCrownPlan(a.garment, first);
+  const right = hatCrownPlan(b.garment, next);
+  return left.startOffset === right.startOffset && left.counts.join() === right.counts.join();
+}
+
+export function hatPlanTrimsArtwork(chart: ChartDocument, draft: ChartDocument) {
+  const a = garmentChartLayout(chart);
+  const b = garmentChartLayout(draft);
+  if (a?.settings.kind !== "hat" || b?.settings.kind !== "hat") return false;
+  if (hatCrownColours(chart) && !hatCrownPlanMatches(chart, draft)) return true;
+  const slice = (start: number, end: number) => ({
+    ...chart, height: end - start,
+    cells: chart.cells.slice(start, end),
+    stitchActions: chart.stitchActions?.slice(start, end),
+    stitchCellColors: chart.stitchCellColors?.slice(start, end),
+  });
+  return sockPlanTrimsArtwork(slice(0, a.bodyRows), draft.width, b.bodyRows, 0, "end") ||
+    sockPlanTrimsArtwork(slice(a.bodyRows, chart.height), draft.width, b.brimRows, 0, "end");
+}
+
+export function reviseHatChart(chart: ChartDocument, draft: ChartDocument): ChartDocument {
+  const a = garmentChartLayout(chart);
+  const b = garmentChartLayout(draft);
+  if (a?.settings.kind !== "hat" || b?.settings.kind !== "hat") return chart;
+  const { width, height } = draft;
+  const main = chart.palette[0].id;
+  const brim = chart.palette.some(({ id }) => id === b.settings.brimYarn) ? b.settings.brimYarn : main;
+  const resize = <T,>(rows: T[][], fill: T) => [
+    ...resizeCellsCentered(rows.slice(0, a.bodyRows), width, b.bodyRows, fill, "end"),
+    ...(b.brimRows ? resizeCellsCentered(rows.slice(a.bodyRows), width, b.brimRows, fill, "end") : []),
+  ];
+  const cells = resize(chart.cells, main);
+  if (b.brimRows && !a.brimRows)
+    for (let r = b.bodyRows; r < height; r++) cells[r] = Array<string>(width).fill(brim);
+  return {
+    ...chart,
+    width,
+    height,
+    gaugeStitches: draft.gaugeStitches,
+    gaugeRows: draft.gaugeRows,
+    gaugeUnit: draft.gaugeUnit,
+    gaugeMeasure: draft.gaugeMeasure,
+    garment: {
+      ...b.settings,
+      crownColours: hatCrownPlanMatches(chart, draft) ? hatCrownColours(chart) : undefined,
+    },
+    cells,
+    stitchActions: chart.stitchActions ? resize(chart.stitchActions, "knit") : undefined,
+    stitchCellColors: chart.stitchCellColors ? resize(chart.stitchCellColors, null) : undefined,
+    guides: { ...chart.guides, repeatWidth: width, repeatHeight: height },
   };
 }
 
@@ -481,10 +591,39 @@ export function sockShaping(stitches: number) {
   };
 }
 
-export function sockToeStitchesAfterRounds(stitches: number, rounds: number) {
-  const { decreaseRounds } = sockShaping(stitches);
+export function sockToeSchedule(stitches: number, requested?: number) {
+  const { decreaseRounds, wedgeRounds, toeEnd } = sockShaping(stitches);
+  const min = decreaseRounds;
+  const max = MAX_CHART_ROWS;
+  const rounds = requested ?? wedgeRounds;
+  const valid = Number.isInteger(rounds) && rounds >= min && rounds <= max;
+  const actual = valid ? rounds : wedgeRounds;
+  const decreases = Array.from({ length: decreaseRounds }, (_, i) =>
+    decreaseRounds === 1
+      ? 1
+      : 1 + Math.round((i * (actual - 1)) / (decreaseRounds - 1)),
+  );
+  return {
+    rounds: actual,
+    decreases,
+    toeEnd,
+    min,
+    max,
+    valid,
+    suggested: wedgeRounds,
+  };
+}
+
+export function sockToeStitchesAfterRounds(
+  stitches: number,
+  rounds: number,
+  requested?: number,
+) {
   return (
-    stitches - 4 * Math.min(decreaseRounds, Math.max(0, Math.ceil(rounds / 2)))
+    stitches -
+    4 *
+      sockToeSchedule(stitches, requested).decreases.filter((i) => i <= rounds)
+        .length
   );
 }
 
@@ -492,7 +631,56 @@ export function sockShortRowPairs(stitches: number) {
   return Math.floor(stitches / 6);
 }
 
-export function hatCrown(stitches: number, style: CrownStyle = "spiral") {
+export const MAX_HAT_PLAIN_GAP = 3;
+export type HatCrownPlacement = {
+  decreaseRounds?: readonly number[];
+  startOffset?: number;
+};
+
+export function hatCrownPlan(settings: GarmentSettings, stitches: number) {
+  return hatCrown(stitches, settings.crownStyle, settings.spiralPlainRounds, {
+    decreaseRounds: settings.crownDecreaseRounds,
+    startOffset: settings.crownStartOffset,
+  });
+}
+
+/** A smooth crown cannot lose more radius than the length knitted along
+ * its surface. Use a short window so a single decrease between plain
+ * rounds can borrow space from either side. This is a fit hint, not an
+ * instruction check: real fabric can gather or change gauge. */
+export function hatCrownTaperPressure(
+  counts: readonly number[],
+  stitchGauge: number,
+  rowGauge: number,
+) {
+  const span = Math.min(3, counts.length - 1);
+  if (span < 1 || stitchGauge <= 0 || rowGauge <= 0) return 0;
+  let fastest = 0;
+  // The last two rounds can draw in sharply without a whole-crown fit issue.
+  const end = Math.max(span + 1, counts.length - 2);
+  for (let i = span; i < end; i++)
+    fastest = Math.max(fastest, (counts[i - span] - counts[i]) / span);
+  return (fastest * rowGauge) / (2 * Math.PI * stitchGauge);
+}
+
+export function hatCrownColours(chart: ChartDocument) {
+  const settings = chart.garment;
+  if (settings?.kind !== "hat" || !settings.crownColours) return undefined;
+  const stitches = chart.width * settings.repeats;
+  if (stitches < 24 || stitches > 256 || stitches % 4) return undefined;
+  const { counts } = hatCrownPlan(settings, stitches);
+  return settings.crownColours.length === counts.length - 1 &&
+    settings.crownColours.every((row, i) => row.length === counts[i + 1])
+    ? settings.crownColours
+    : undefined;
+}
+
+export function hatCrown(
+  stitches: number,
+  style: CrownStyle = "spiral",
+  spiralPlainRounds?: number,
+  placement?: HatCrownPlacement,
+) {
   const paired = style === "paired";
   const centred = style === "centred";
   const wedges =
@@ -510,11 +698,47 @@ export function hatCrown(stitches: number, style: CrownStyle = "spiral") {
         Math.max(1, Math.ceil((width - (paired ? 8 : 4)) / decrease)),
       );
   const fast = steps - slow;
-  const counts = [stitches];
+  const custom =
+    style === "spiral" &&
+    Number.isInteger(spiralPlainRounds) &&
+    spiralPlainRounds! >= 0 &&
+    spiralPlainRounds! <= 3
+      ? spiralPlainRounds
+      : undefined;
+  const suggestedRounds: number[] = [];
+  let round = 1;
   for (let i = 0; i < steps; i++) {
-    const remaining = (width - (i + 1) * decrease) * wedges;
-    counts.push(remaining);
-    if (i < slow - 1) counts.push(remaining);
+    suggestedRounds.push(round);
+    const plain =
+      custom === undefined
+        ? i < slow - 1
+          ? 1
+          : 0
+        : i < steps - 1
+          ? custom
+          : 0;
+    round += 1 + plain;
+  }
+  const requested = placement?.decreaseRounds;
+  const offset = placement?.startOffset ?? 0;
+  const validOffset = Number.isInteger(offset) && offset >= 0 && offset < width;
+  const placementError =
+    !validOffset
+      ? `Shift the crown by 0 to ${width - 1} stitches within one section.`
+      : requested !== undefined && requested.length !== steps
+        ? `Enter exactly ${steps} decrease rounds for this crown.`
+        : requested?.some((value, i) => {
+            const gap = value - (requested[i - 1] ?? 0);
+            return !Number.isInteger(value) || value > MAX_CHART_ROWS || gap < 1 || gap > MAX_HAT_PLAIN_GAP + 1;
+          })
+          ? `List the decrease rounds in increasing order, with at most ${MAX_HAT_PLAIN_GAP} plain rounds before or between decreases.`
+          : undefined;
+  const customRounds = !placementError ? requested : undefined;
+  const decreaseRounds = customRounds ?? suggestedRounds;
+  const counts = [stitches];
+  for (const [i, at] of decreaseRounds.entries()) {
+    while (counts.length < at) counts.push(counts.at(-1)!);
+    counts.push((width - (i + 1) * decrease) * wedges);
   }
   if (paired) counts.push((terminal - 2) * wedges);
   return {
@@ -526,6 +750,12 @@ export function hatCrown(stitches: number, style: CrownStyle = "spiral") {
     counts,
     terminal,
     remaining: counts.at(-1)!,
+    plainRounds: custom,
+    decreases: steps,
+    decreaseRounds,
+    customRounds,
+    startOffset: validOffset ? offset : 0,
+    placementError,
   };
 }
 
@@ -535,11 +765,13 @@ export function hatBodyRounds(
   stitches: number,
   visibleBrimRounds: number,
   style?: CrownStyle,
+  spiralPlainRounds?: number,
+  placement?: HatCrownPlacement,
 ) {
   return (
     Math.round((wornHeight * rowGauge) / 10) -
     visibleBrimRounds -
-    hatCrown(stitches, style).rounds
+    hatCrown(stitches, style, spiralPlainRounds, placement).rounds
   );
 }
 
@@ -564,6 +796,7 @@ export function sockInstructions(settings: {
   cuffColour?: string;
   heelColour?: string;
   toeColour?: string;
+  toeRounds?: number;
 }): { sections: PatternSection[]; error?: string } {
   const {
     stitches,
@@ -576,11 +809,15 @@ export function sockInstructions(settings: {
     heel,
   } = settings;
   const s = sockShaping(stitches);
-  const wedge = `Divide the stitches equally into two halves. On a decrease round work (k1, ssk, knit to 3 stitches before the end of the half, k2tog, k1) on each half. Work ${s.decreaseRounds} decrease rounds with one plain round between them, ending on a decrease round. Graft the remaining ${s.toeEnd} stitches (${s.toeEnd / 2} on each needle) with Kitchener stitch.`;
-  const toeLength = (10 * s.wedgeRounds) / rowGauge;
+  const toe = sockToeSchedule(stitches, settings.toeRounds);
+  const wedge = (schedule: ReturnType<typeof sockToeSchedule>) =>
+    `Divide the stitches equally into two halves. On a decrease round work (k1, ssk, knit to 3 stitches before the end of the half, k2tog, k1) on each half. ${schedule.rounds === schedule.suggested ? `Work ${s.decreaseRounds} decrease rounds with one plain round between them, ending on a decrease round.` : `Decrease on rounds ${schedule.decreases.join(", ")}; knit all other rounds plain.`} Graft the remaining ${s.toeEnd} stitches (${s.toeEnd / 2} on each needle) with Kitchener stitch.`;
+  const toeLength = (10 * toe.rounds) / rowGauge;
   const beforeToeDistance = Math.max(
     0,
-    footLength - toeLength * (heel === "forethought" ? 2 : 1),
+    footLength -
+      toeLength -
+      (heel === "forethought" ? (10 * s.wedgeRounds) / rowGauge : 0),
   ).toFixed(1);
   const cuffColour = settings.cuffColour ?? "the main colour";
   const heelColour = settings.heelColour ?? "main colour";
@@ -633,13 +870,13 @@ export function sockInstructions(settings: {
     },
     {
       title: "Toe",
-      text: `${settings.toeColour ? `Switch to ${toeColour}. ` : ""}Shape the wedge toe over ${s.wedgeRounds} rounds. ${wedge}`,
+      text: `${settings.toeColour ? `Switch to ${toeColour}. ` : ""}Shape the wedge toe over ${toe.rounds} rounds. ${wedge(toe)}`,
     },
   );
   if (heel === "forethought") {
     sections.push({
       title: "Finish the heel",
-      text: `Place the ${s.half} stitches above and the ${s.half} stitches below the waste yarn onto two needles before removing it. Join ${heelColour}. Pick up and knit one additional stitch at each end of each half. On the next round work k2tog at the start and ssk at the end of each half to return to ${stitches} stitches. Then shape the heel as follows: ${wedge}`,
+      text: `Place the ${s.half} stitches above and the ${s.half} stitches below the waste yarn onto two needles before removing it. Join ${heelColour}. Pick up and knit one additional stitch at each end of each half. On the next round work k2tog at the start and ssk at the end of each half to return to ${stitches} stitches. Then shape the heel as follows: ${wedge(sockToeSchedule(stitches))}`,
     });
   }
   sections.push({
@@ -651,9 +888,17 @@ export function sockInstructions(settings: {
     error:
       chartRows > legRounds
         ? "The chart is taller than the leg. Add leg length or reduce chart rounds."
-        : footLength <= toeLength * (heel === "forethought" ? 2 : 1)
-          ? "The foot is too short for the planned shaping. Check foot length and round gauge."
-          : undefined,
+        : !toe.valid
+          ? `Choose ${toe.min} to ${toe.max} toe rounds for this stitch count.`
+          : plannedSockFootRows(
+                stitches,
+                footLength,
+                rowGauge,
+                heel,
+                settings.toeRounds,
+              ) < 1
+            ? "The foot is too short for the planned shaping. Check foot length and round gauge."
+            : undefined,
   };
 }
 
@@ -666,10 +911,19 @@ export function hatInstructions(settings: {
   brim: Brim;
   brimRib?: EdgeStitch;
   crownStyle?: CrownStyle;
+  spiralPlainRounds?: number;
+  crownDecreaseRounds?: number[];
+  crownStartOffset?: number;
+  crownColourwork?: boolean;
 }): { sections: PatternSection[]; error?: string } {
   const { stitches, repeats, bodyRounds, brimRounds, chartRows, brim } =
     settings;
-  const crown = hatCrown(stitches, settings.crownStyle);
+  const crown = hatCrown(
+    stitches,
+    settings.crownStyle,
+    settings.spiralPlainRounds,
+    { decreaseRounds: settings.crownDecreaseRounds, startOffset: settings.crownStartOffset },
+  );
   const paired = settings.crownStyle === "paired";
   const centred = settings.crownStyle === "centred";
   const rib =
@@ -678,11 +932,6 @@ export function hatInstructions(settings: {
       : settings.brimRib === "2x2"
         ? "k2, p2 rib"
         : "k1, p1 rib";
-  const decrease = centred
-    ? "Mark the middle stitch of each section with a locking marker (the first of the two middle stitches in an even section). On decrease rounds, knit to one stitch before each marked stitch, remove the locking marker, slip two stitches together knitwise, knit one, and pass the two slipped stitches over. Mark that new stitch and knit to the section marker."
-    : paired
-      ? "On a decrease round, in each section: k1, ssk, knit to 3 stitches before the marker, k2tog, k1, slip marker."
-      : "On a decrease round, knit to 2 before each marker, k2tog, then slip the marker.";
   const sections: PatternSection[] = [];
   if (brim === "none") {
     sections.push({
@@ -691,27 +940,36 @@ export function hatInstructions(settings: {
     });
   } else {
     sections.push({
-      title: "Double-layer folded brim",
+      title: "Foldable brim",
       chart: brim === "chart" ? "brim" : undefined,
-      text: `Provisionally cast on ${stitches} stitches in the brim colour. Join in the round and mark the beginning. Knit ${brimRounds} lining rounds, then purl one turning round. ${brim === "chart" ? `Work the outside brim chart for ${brimRounds} rounds, repeating it ${repeats} times around.` : `Work ${brimRounds} rounds in ${rib} in the brim colour.`} Fold the lining inward along the turning round. Remove the provisional cast-on onto a spare needle and, in main colour, knit each live stitch together with its matching lining stitch. There are still ${stitches} stitches.`,
+      text: `Cast on ${stitches} stitches in ${brim === "chart" ? "MC" : "the brim colour"}. Join in the round without twisting and mark the beginning. ${brim === "chart" ? `Work the brim chart for ${brimRounds} rounds, working each chart round ${repeats === 1 ? "once" : `${repeats} times`} around.` : `Work ${brimRounds} rounds in ${rib} in the brim colour.`} Continue with the body on the same ${stitches} stitches. After finishing, wear the brim down or turn it up over the lower body; the reverse of the brim faces out when folded.`,
     });
   }
   sections.push(
     {
       title: "Body",
       chart: "body",
-      text: `Work ${bodyRounds - chartRows} plain rounds, then work the chart once vertically and ${repeats} times around. Keep floats loose. Work the crown in main colour.`,
+      text: `${bodyRounds > chartRows ? `Knit ${bodyRounds - chartRows} plain rounds in MC first. ` : ""}Work the ${chartRows} rounds of the body chart from bottom to top. Work each chart round ${repeats === 1 ? "once" : `${repeats} times`} around. Keep floats loose.`,
     },
     {
       title: "Crown",
-      text: `Place markers for ${crown.wedges} sections of ${crown.width} stitches. ${decrease} Work ${crown.slow} decrease rounds with one plain round between them, ending on a decrease round. ${crown.fast ? `Then decrease every round ${crown.fast} more time(s). ` : ""}${paired ? `With ${crown.terminal} stitches in each section, work k2tog twice${crown.terminal === 5 ? ", then k1" : ""} per section on the next round. ` : ""}Switch to double-pointed needles or magic loop as needed. Cut the yarn and draw the tail through the last ${crown.remaining} stitches. Weave in ends and block.`,
+      text: [
+        `${crown.startOffset ? `Before Crown Round 1, knit ${crown.startOffset} stitch${crown.startOffset === 1 ? "" : "es"} in MC and move the beginning-of-round marker here. ` : ""}Divide the hat into ${crown.wedges} sections of ${crown.width} stitches, starting at the beginning-of-round marker. Place a marker between sections and slip the markers as you come to them.`,
+        `Work the ${crown.rounds} crown rounds below in order. Switch to double-pointed needles or magic loop when the stitches no longer fit comfortably on your circular needle.`,
+        settings.crownColourwork ? "Use MC unless marked otherwise. A colour in parentheses beside a decrease is the yarn for the new stitch, not for the stitches it consumes." : "Work the crown in MC.",
+        centred ? "CDD: Slip the next 2 stitches together knitwise, knit 1, then pass both slipped stitches over the knit stitch (2 stitches decreased)." : paired ? "SSK: Slip 2 stitches knitwise, one at a time, then knit them together through the back loops. K2tog: Knit the next 2 stitches together." : "K2tog: Knit the next 2 stitches together.",
+      ].join("\n"),
+    },
+    {
+      title: "Finish",
+      text: `Cut the yarn, leaving a tail. Thread it through the remaining ${crown.remaining} stitches, take the stitches off the needles and pull the opening closed. Secure the tail on the inside, weave in the ends and block.`,
     },
   );
   return {
     sections,
     error:
-      chartRows > bodyRounds
+      crown.placementError ?? (chartRows > bodyRounds
         ? "The chart is taller than the hat body. Add height or reduce chart rounds."
-        : undefined,
+        : undefined),
   };
 }

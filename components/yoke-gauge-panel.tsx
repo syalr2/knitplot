@@ -108,7 +108,7 @@ export function YokeGaugePanel({
           Update gauge keeps the stitches and re-measures the yoke.
         </p>
         <button
-          className="secondary-button yoke-update-gauge"
+          className="secondary-button sidebar-action"
           onClick={() => {
             try {
               const { gauge, result } = read();
@@ -129,7 +129,7 @@ export function YokeGaugePanel({
           Update gauge
         </button>
         <button
-          className="text-button"
+          className="text-button sidebar-secondary-action"
           onClick={() => {
             try {
               onRecalculate({ ...m, ...read().gauge });

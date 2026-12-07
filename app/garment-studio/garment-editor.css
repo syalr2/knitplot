@@ -17,6 +17,37 @@
   padding: 7px 9px;
   color: var(--ink);
 }
+.garment-setup .garment-fields .sock-suggested-toe {
+  display: inline-flex;
+  align-items: center;
+  align-self: end;
+  justify-self: start;
+  gap: 7px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.sock-suggested-toe input {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  margin: 0;
+}
+.hat-custom-crown {
+  grid-column: 1 / -1;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+.hat-custom-crown summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.hat-custom-crown label {
+  margin-top: 10px;
+}
+.hat-custom-crown .garment-help {
+  margin-block: 5px 8px;
+}
 .garment-setup .garment-fields input:not([type="checkbox"]),
 .garment-setup .garment-fields select,
 .garment-chart-note select,
@@ -100,6 +131,10 @@
   height: auto;
   filter: drop-shadow(0 12px 12px #362e2230);
 }
+.hat-photo {
+  width: 100%;
+  aspect-ratio: 28 / 27;
+}
 .garment-rotation {
   display: flex;
   align-items: center;
@@ -118,9 +153,6 @@
   gap: 7px;
   align-items: center;
   margin-block: 14px;
-}
-.garment-pattern-section > p {
-  white-space: pre-line;
 }
 .garment-print-chart {
   overflow-x: auto;
@@ -142,6 +174,12 @@
   padding-inline: 2px;
 }
 @media print {
+  .garment-pattern-section {
+    break-inside: auto;
+  }
+  .garment-pattern-section h2 {
+    break-after: avoid;
+  }
   .garment-print-chart {
     overflow: visible;
   }
@@ -153,4 +191,90 @@
   .garment-print-chart tr {
     break-inside: avoid;
   }
+}
+.import-dialog.hat-crown-design {
+  max-width: 960px;
+  width: min(960px, calc(100vw - 32px));
+}
+
+.hat-crown-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.hat-crown-yarn {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.hat-crown-scroll {
+  overflow: auto;
+  height: min(52vh, 560px);
+  border: 1px solid #d9d2c3;
+  border-radius: 10px;
+  background: #f6f3eb;
+  overscroll-behavior: contain;
+}
+
+.hat-crown-row {
+  display: grid;
+  height: 23px;
+}
+
+.hat-crown-row > span {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding: 3px 7px;
+  background: #f6f3eb;
+  text-align: right;
+  font-size: 12px;
+}
+
+.hat-crown-row > button {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid #0003;
+  border-radius: 0;
+  color: #222;
+  font-size: 8px;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+.hat-crown-row > button > span {
+  display: inline-block;
+  background: #fff;
+  line-height: 1.2;
+  border-radius: 2px;
+}
+
+.hat-crown-row > button:focus-visible {
+  outline: 2px solid #2272ba;
+  outline-offset: -2px;
+}
+.chart-frame.chart-frame-hat:not(.chart-frame-compact) {
+  max-height: min(66vh, 720px);
+}
+.chart-frame.chart-frame-hat {
+  overscroll-behavior: contain;
+}
+
+.chart-frame-hat .chart-section-break {
+  stroke: #66594c;
+  stroke-width: 1.7;
+}
+
+.chart-frame-hat .chart-no-stitch {
+  fill: #eee9df;
+}
+
+.hat-orbit-hint {
+  margin: 8px 16px;
+  color: var(--muted);
+  font-size: 0.85rem;
 }

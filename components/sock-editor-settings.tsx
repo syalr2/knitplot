@@ -8,10 +8,12 @@ import {
   type SockYarnField,
 } from "@/lib/garment-studio";
 
-const partLabels: Record<SockYarnField, string> = {
+type GarmentYarnField = SockYarnField | "brimYarn";
+const partLabels: Record<GarmentYarnField, string> = {
   heelYarn: "Heel",
   toeYarn: "Toe",
   cuffYarn: "Cuff",
+  brimYarn: "Brim",
 };
 const customChoice = "__sock_custom_colour";
 const editCustomChoice = "__sock_edit_custom_colour";
@@ -23,18 +25,24 @@ export function SockEditorSettings({
 }: {
   document: ChartDocument;
   onPlan: () => void;
-  onYarn: (field: SockYarnField, value: string) => void;
+  onYarn: (field: GarmentYarnField, value: string) => void;
 }) {
   const picker = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const [customField, setCustomField] = useState<SockYarnField>("heelYarn");
+  const [customField, setCustomField] = useState<GarmentYarnField>("heelYarn");
   const [draftHex, setDraftHex] = useState("#000000");
   const validHex = /^#?([\da-f]{6})$/i.exec(draftHex.trim())?.[1];
   const layout = garmentChartLayout(document);
-  if (layout?.settings.kind !== "sock") return null;
+  if (!layout) return null;
   const { settings } = layout;
+  const hat = settings.kind === "hat";
+  const fields: readonly GarmentYarnField[] = hat
+    ? settings.brim === "solid"
+      ? ["brimYarn"]
+      : []
+    : sockYarnFields;
 
-  function openPicker(field: SockYarnField, hex: string) {
+  function openPicker(field: GarmentYarnField, hex: string) {
     setCustomField(field);
     setDraftHex(hex);
     picker.current?.showModal();
@@ -43,10 +51,18 @@ export function SockEditorSettings({
     <>
       <details className="settings-group" open>
         <summary>
-          Sock colours <span aria-hidden="true">⌄</span>
+          {hat ? "Hat colours" : "Sock colours"}{" "}
+          <span aria-hidden="true">⌄</span>
         </summary>
         <div className="settings-content sock-section-yarns">
-          {sockYarnFields.map((field) => {
+          {hat && !fields.length && (
+            <p>
+              {settings.brim === "chart"
+                ? "Paint the brim on the hat chart."
+                : "This hat has no brim."}
+            </p>
+          )}
+          {fields.map((field) => {
             const current = settings[field];
             const resolved = resolveSockYarn(document, current);
             const custom = resolved.number === undefined;
@@ -90,9 +106,14 @@ export function SockEditorSettings({
                     className="swatch sock-edit-yarn-swatch"
                     aria-label={`Edit custom ${label.toLowerCase()} colour`}
                     title="Edit custom colour"
-                    style={{ backgroundColor: resolved.hex }}
                     onClick={() => openPicker(field, resolved.hex)}
-                  />
+                  >
+                    <span
+                      className="swatch"
+                      style={{ backgroundColor: resolved.hex }}
+                      aria-hidden="true"
+                    />
+                  </button>
                 ) : (
                   <span
                     className="swatch"
@@ -156,7 +177,7 @@ export function SockEditorSettings({
       </dialog>
       <details className="settings-group" open>
         <summary>
-          Sock plan <span aria-hidden="true">⌄</span>
+          {hat ? "Hat plan" : "Sock plan"} <span aria-hidden="true">⌄</span>
         </summary>
         <div className="settings-content studio-plan-summary">
           <p>
@@ -167,8 +188,12 @@ export function SockEditorSettings({
             {Number(layout.stitchGauge.toFixed(1))} stitches ×{" "}
             {Number(layout.rowGauge.toFixed(1))} rounds per 10 cm
           </p>
-          <button type="button" className="secondary-button" onClick={onPlan}>
-            Edit sock plan
+          <button
+            type="button"
+            className="secondary-button sidebar-action"
+            onClick={onPlan}
+          >
+            {hat ? "Edit hat plan" : "Edit sock plan"}
           </button>
         </div>
       </details>

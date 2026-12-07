@@ -16,7 +16,9 @@ import { YokePlanDialog } from "./yoke-plan-dialog";
 import { useYokeTools } from "./use-yoke-tools";
 import { useChartEditorShortcuts } from "./use-chart-editor-shortcuts";
 import { selectAllYokeYarn, selectYokeElement } from "@/lib/yoke-selection";
-import { YokeDrawingTools } from "./yoke-drawing-tools";
+import { YokeChartZoom, YokeDrawingTools } from "./yoke-drawing-tools";
+import { StudioChartStack } from "./studio-chart-stack";
+import { ChartBarActions } from "./chart-bar-actions";
 import { YokeRepeatControls } from "./yoke-repeat-controls";
 import { StitchPalettePanel } from "./stitch-palette-panel";
 import { useYokeStitches, type YokeStitchDraft } from "./use-yoke-stitches";
@@ -24,6 +26,7 @@ import { YokeStitchRevisionDialog } from "./yoke-stitch-revision-dialog";
 import { withYokeProgram } from "@/lib/yoke-program-state";
 import { useYokeIncreaseMove } from "./use-yoke-increase-move";
 import { MAX_PALETTE_COLOURS, nextPaletteColour } from "@/lib/palette-colours";
+import { isTallNarrowChart } from "@/lib/compact-chart";
 
 export function YokeEditor({
   document,
@@ -115,9 +118,13 @@ export function YokeEditor({
     if (tools.tool === "eraser" || tools.tool === "move-increase")
       tools.setTool("pencil");
   }
-  const [zoom, setZoom] = useState(100);
+  const [otherZoom, setOtherZoom] = useState(100);
+  const [repeatZoom, setRepeatZoom] = useState(100);
+  const zoom = view === "repeat" ? repeatZoom : otherZoom;
+  const setZoom = view === "repeat" ? setRepeatZoom : setOtherZoom;
   const [sideways, setSideways] = useState(false);
   const [fitRequest, setFitRequest] = useState(0);
+  const narrowChart = isTallNarrowChart(tools.drawing.document);
   const visibleZoom = view === "chart" ? Math.max(100, zoom) : zoom;
   const [planning, setPlanning] = useState<{
     measurements?: YokeMeasurements;
@@ -385,7 +392,7 @@ export function YokeEditor({
               {target.shortRowPairs} short-row pairs
             </p>
             <button
-              className="secondary-button"
+              className="secondary-button sidebar-action"
               onClick={() => setPlanning({})}
             >
               Edit shaping
@@ -403,19 +410,13 @@ export function YokeEditor({
           onRecalculate={(measurements) => setPlanning({ measurements })}
         />
       </aside>
-      <div className="chart-stack">
+      <StudioChartStack className={`chart-stack${narrowChart && (view === "chart" || (view === "repeat" && !sideways)) ? " chart-stack--side-preview" : ""}`}>
         <section className="editor panel yoke-editor-panel">
+          <div className="chart-editor-controls">
           <YokeDrawingTools
             tools={tools}
             moveIncreaseUnavailable={moveIncreaseUnavailable}
             color={color}
-            zoom={visibleZoom}
-            minimumZoom={view === "chart" ? 100 : 1}
-            setZoom={setZoom}
-            undo={() => history("undo")}
-            redo={() => history("redo")}
-            canUndo={canUndo}
-            canRedo={canRedo}
             onErase={() => stitches.setAction(null)}
             selectionMode={selectionMode}
             onSelectionMode={(mode) => {
@@ -438,6 +439,7 @@ export function YokeEditor({
               Click a stitch to pick its yarn colour. Press Esc to cancel.
             </p>
           ) : null}
+          <div className="chart-editor-view-controls">
           <div
             className="yoke-view-tabs"
             data-tour="yoke-views"
@@ -447,14 +449,16 @@ export function YokeEditor({
             <div className="tool-group" role="group" aria-label="Yoke views">
               {(
                 [
-                  ["chart", "Standard chart"],
-                  ["repeat", "One repeat"],
-                  ["front", "Half yoke"],
-                  ["whole", "Whole yoke"],
+                  ["chart", "Chart", "Standard chart"],
+                  ["repeat", "Repeat", "One repeat"],
+                  ["front", "Half", "Half yoke"],
+                  ["whole", "Whole", "Whole yoke"],
                 ] as const
-              ).map(([value, label]) => (
+              ).map(([value, label, fullLabel]) => (
                 <button
                   key={value}
+                  aria-label={fullLabel}
+                  title={fullLabel}
                   className={
                     view === value || (value === "front" && view === "back")
                       ? "active"
@@ -469,12 +473,6 @@ export function YokeEditor({
                 </button>
               ))}
             </div>
-            {onFlipView && (
-              <DrawingOrientationButton
-                upsideDown={upsideDown}
-                onToggle={onFlipView}
-              />
-            )}
             {view === "front" || view === "back" ? (
               <select
                 aria-label="Half-yoke side"
@@ -517,9 +515,11 @@ export function YokeEditor({
                 </div>
                 <button
                   className="secondary-button"
+                  aria-label="Fit whole repeat"
+                  title="Fit whole repeat"
                   onClick={() => setFitRequest((value) => value + 1)}
                 >
-                  Fit whole repeat
+                  Fit
                 </button>
               </div>
             ) : null}
@@ -528,6 +528,7 @@ export function YokeEditor({
             count={project.measurements.repeats}
             tools={tools}
           />
+          </div>
           {moving && (moveIncreaseUnavailable || move.source) ? (
             <div className="increase-move-hint">
               <span className="yoke-hint">
@@ -591,6 +592,28 @@ export function YokeEditor({
               </button>
             </div>
           ) : null}
+          </div>
+          <div className="chart-editor-drawing">
+          <div className="chart-display-bar">
+            <div className="chart-display-tools">
+              <ChartBarActions
+                transformLabel={tools.selection ? "Transform selection" : "Transform design"}
+                transforms={[{
+                  icon: "↔",
+                  label: tools.selection ? "Mirror selection left to right" : "Mirror design left to right",
+                  title: tools.selection ? "Mirror selection" : tools.allRepeats ? "Mirror the whole yoke"
+                    : tools.group.length > 1 ? "Mirror each repeat in the group" : `Mirror repeat ${tools.repeatNumber} only`,
+                  onClick: () => tools.transform("horizontal"),
+                }]}
+                undo={() => history("undo")} redo={() => history("redo")} canUndo={canUndo} canRedo={canRedo}
+              />
+              {onFlipView && (
+                <DrawingOrientationButton compact upsideDown={upsideDown} onToggle={onFlipView} />
+              )}
+            </div>
+            <YokeChartZoom zoom={visibleZoom} minimumZoom={view === "chart" ? 100 : 1} setZoom={setZoom} />
+          </div>
+          <div className="chart-paint-stage">
           {view === "chart" ? (
             <YokeStandardChart
               upsideDown={upsideDown}
@@ -654,9 +677,10 @@ export function YokeEditor({
             />
           ) : (
             <YokeCanvas
+              fitOnRepeatEntry={narrowChart}
               upsideDown={upsideDown}
               sideways={sideways}
-              fitRequest={fitRequest}
+              fitRequest={view === "repeat" ? fitRequest : 0}
               onZoomChange={setZoom}
               marks={stitches.marks}
               project={tools.floating?.project ?? project}
@@ -690,9 +714,11 @@ export function YokeEditor({
               onStrokeEnd={stitches.action ? stitches.finish : undefined}
             />
           )}
+          </div>
+          </div>
         </section>
         {children}
-      </div>
+      </StudioChartStack>
       {stitches.pending ? (
         <YokeStitchRevisionDialog
           base={stitches.pending.base}

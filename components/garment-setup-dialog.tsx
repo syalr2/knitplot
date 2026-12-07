@@ -15,14 +15,18 @@ import {
   garmentFitAlternatives,
   garmentSizing,
   hatBodyRounds,
-  hatCrown,
+  hatCrownPlan,
+  hatPlanTrimsArtwork,
+  reviseHatChart,
   newSockHeels,
   reviseSockChart,
   sockPlanTrimsArtwork,
   sockHeelLabels,
   sockInstructions,
+  sockFootLengthFromRounds,
+  sockFootRoundsIncludingToe,
+  sockToeSchedule,
   type Brim,
-  type CrownStyle,
   type EdgeStitch,
   type GarmentKind,
   type Heel,
@@ -31,6 +35,7 @@ import {
   SockMeasurementHelp,
   type SockMeasurement,
 } from "./sock-measurement-help";
+import { HatCrownFields, hatCrownDraftSettings, initialHatCrown, planHatCrown } from "./hat-crown-fields";
 
 function NumberField({
   label,
@@ -103,7 +108,7 @@ export function GarmentSetupDialog({
   );
   const [height, setHeight] = useState(
     initial
-      ? halfCm((10 * initial.bodyRows) / initial.rowGauge)
+      ? halfCm((10 * (initial.bodyRows + (hat ? hatCrownPlan(initial.settings, initial.stitches).rounds : 0))) / initial.rowGauge)
       : hat
         ? 21
         : 15,
@@ -123,7 +128,12 @@ export function GarmentSetupDialog({
   const [trimCount, setTrimCount] = useState(
     initial?.settings.trimRounds ?? (hat ? 15 : 14),
   );
-  const [foot, setFoot] = useState(initial?.settings.footLength ?? 24);
+  const [footMeasurement, setFootMeasurement] = useState(
+    initial?.settings.footLength ?? 24,
+  );
+  // Keep the original measurement until the count (or its gauge) is edited.
+  const [enteredFootRounds, setEnteredFootRounds] = useState<number>();
+  const [toeRounds, setToeRounds] = useState(initial?.settings.toeRounds);
   const [heel, setHeel] = useState<Heel>(initial?.settings.heel ?? "short-row");
   const [footDesign, setFootDesign] = useState<"plain" | "repeat" | "separate">(
     initial?.settings.footChartRows
@@ -133,12 +143,13 @@ export function GarmentSetupDialog({
         : "plain",
   );
   const [brim, setBrim] = useState<Brim>(initial?.settings.brim ?? "solid");
-  const [brimRib, setBrimRib] = useState<EdgeStitch>("1x1");
+  const [brimRib, setBrimRib] = useState<EdgeStitch>(initial?.settings.brimRib ?? "1x1");
   const [cuffRib, setCuffRib] = useState<"1x1" | "2x2">(
     initial?.settings.cuffRib ?? "2x2",
   );
-  const [crownStyle, setCrownStyle] = useState<CrownStyle>("spiral");
-  const [brimYarn, setBrimYarn] = useState(
+  const [crownDraft, setCrownDraft] = useState(() => initialHatCrown(initial?.settings));
+  const crownSettings = hatCrownDraftSettings(crownDraft);
+  const [brimYarn] = useState(
     initial?.settings.brimYarn ?? "accent",
   );
   const [tabsFull, setTabsFull] = useState(false);
@@ -157,19 +168,42 @@ export function GarmentSetupDialog({
   const edge = counts ? trimCount : Math.round((trim * rowGauge) / 10);
   const visibleEdge = hat && brim === "none" ? 0 : edge;
   const crown =
-    hat && size?.valid ? hatCrown(size.stitches, crownStyle) : undefined;
+    hat && size?.valid
+      ? planHatCrown(size.stitches, crownDraft)
+      : undefined;
   const body = counts
     ? rounds
     : hat && size?.valid
-      ? hatBodyRounds(height, rowGauge, size.stitches, visibleEdge, crownStyle)
+      ? hatBodyRounds(
+          height,
+          rowGauge,
+          size.stitches,
+          0,
+          crownSettings.crownStyle,
+          crownSettings.spiralPlainRounds,
+          {
+            decreaseRounds: crownSettings.crownDecreaseRounds,
+            startOffset: crownSettings.crownStartOffset,
+          },
+        )
       : Math.round((height * rowGauge) / 10);
   const wornHeight = crown
-    ? ((body + visibleEdge + crown.rounds) * 10) / rowGauge
+    ? ((body + crown.rounds) * 10) / rowGauge
     : undefined;
   const separateFoot = !hat && footDesign === "separate";
+  const toe =
+    !hat && size?.valid ? sockToeSchedule(size.stitches, toeRounds) : undefined;
+  const footStitches = size?.valid ? size.stitches : (initial?.stitches ?? 64);
+  const totalFootRounds =
+    (counts ? enteredFootRounds : undefined) ??
+    sockFootRoundsIncludingToe(footStitches, footMeasurement, rowGauge, heel);
+  const foot =
+    counts && enteredFootRounds !== undefined
+      ? sockFootLengthFromRounds(footStitches, enteredFootRounds, rowGauge, heel)
+      : footMeasurement;
   const footRows =
     separateFoot && size?.valid
-      ? plannedSockFootRows(size.stitches, foot, rowGauge, heel)
+      ? plannedSockFootRows(size.stitches, foot, rowGauge, heel, toeRounds)
       : 0;
   const settings = {
     ...initial?.settings,
@@ -177,12 +211,18 @@ export function GarmentSetupDialog({
     repeats,
     trimRounds: hat && brim === "none" ? 1 : edge,
     footLength: foot,
+    ...(!hat ? { toeRounds } : {}),
     heel,
     brim,
     brimYarn,
     footColourwork: footDesign === "repeat",
     footChartRows: separateFoot ? footRows : undefined,
-    ...(hat ? { brimRib, crownStyle } : { cuffRib }),
+    ...(hat
+      ? {
+          brimRib,
+          ...crownSettings,
+        }
+      : { cuffRib }),
   };
   const extra = hat && brim === "chart" ? edge : 0;
   const misalignedCount =
@@ -206,10 +246,22 @@ export function GarmentSetupDialog({
           : "Enter a whole cast-on count from 24 to 256 stitches."
     : size.repeatWidth > MAX_CHART_STITCHES
       ? `A single repeat can be at most ${MAX_CHART_STITCHES} stitches wide.`
+      : crown?.placementError
+        ? crown.placementError
       : hat && !counts && body < 1
         ? "Increase the finished height or reduce the visible brim to leave room below the crown."
-        : separateFoot && (!Number.isInteger(footRows) || footRows < 1)
-          ? "Increase the finished foot length or adjust the round gauge to leave room for a foot chart."
+        : !hat &&
+            (!Number.isFinite(foot) ||
+              foot < 10 ||
+              foot > 40 ||
+              (counts && !Number.isInteger(totalFootRounds)))
+          ? counts
+            ? "Enter a whole round count for a finished foot length from 10 to 40 cm at this gauge."
+            : "Enter a finished foot length from 10 to 40 cm."
+          : toe?.valid && totalFootRounds <= toe.rounds
+            ? counts
+              ? `Enter at least ${toe.rounds + 1} foot rounds to leave room before the toe.`
+              : "Increase the finished foot length or adjust the round gauge to leave room before the toe."
           : !Number.isInteger(body) ||
               body < 1 ||
               body + extra + footRows > MAX_CHART_ROWS
@@ -227,14 +279,19 @@ export function GarmentSetupDialog({
                     legRounds: body,
                     chartRows: body,
                     footLength: foot,
+                    toeRounds,
                     heel,
                   }).error
                 : undefined;
+  const hatDraft = hat && existing && size?.valid && !error
+    ? createGarmentChart(settings, size.repeatWidth, body, gauge, rowGauge)
+    : undefined;
   const trimArtwork = Boolean(
     existing &&
     size?.valid &&
     !error &&
-    sockPlanTrimsArtwork(existing, size.repeatWidth, body, footRows),
+    (hat ? hatDraft && hatPlanTrimsArtwork(existing, hatDraft) :
+      sockPlanTrimsArtwork(existing, size.repeatWidth, body, footRows)),
   );
   const resizeChart = Boolean(
     existing &&
@@ -258,7 +315,7 @@ export function GarmentSetupDialog({
           <div>
             <h1 id={id}>
               {existing
-                ? "Edit sock plan"
+                ? hat ? "Edit hat plan" : "Edit sock plan"
                 : hat
                   ? "Plan your hat"
                   : "Plan your socks"}
@@ -290,7 +347,7 @@ export function GarmentSetupDialog({
               rowGauge,
             );
             if (existing && onApply) {
-              const next = reviseSockChart(existing, chart);
+              const next = hat ? reviseHatChart(existing, chart) : reviseSockChart(existing, chart);
               if (!trimArtwork) {
                 onApply(next);
                 onClose();
@@ -322,6 +379,10 @@ export function GarmentSetupDialog({
                   }
                   setMode("counts");
                 } else {
+                  if (!hat && Number.isFinite(foot)) {
+                    setFootMeasurement(Number(foot.toFixed(2)));
+                  }
+                  setEnteredFootRounds(undefined);
                   setMode("measurements");
                 }
               }}
@@ -341,7 +402,11 @@ export function GarmentSetupDialog({
             <NumberField
               label="Rounds per 10 cm"
               value={rowGauge}
-              set={setRowGauge}
+              set={(next) => {
+                if (!hat && counts && enteredFootRounds === undefined && Number.isInteger(totalFootRounds))
+                  setEnteredFootRounds(totalFootRounds);
+                setRowGauge(next);
+              }}
               min={16}
               max={60}
               step={existing ? "any" : 0.5}
@@ -422,7 +487,7 @@ export function GarmentSetupDialog({
             {(!hat || brim !== "none") &&
               (counts ? (
                 <NumberField
-                  label={hat ? "Visible brim rounds" : "Cuff rounds"}
+                  label={hat ? "Brim rounds" : "Cuff rounds"}
                   value={trimCount}
                   set={setTrimCount}
                   min={1}
@@ -430,7 +495,7 @@ export function GarmentSetupDialog({
                 />
               ) : (
                 <NumberField
-                  label={hat ? "Visible folded brim (cm)" : "Cuff depth (cm)"}
+                  label={hat ? "Brim depth (cm)" : "Cuff depth (cm)"}
                   value={trim}
                   set={setTrim}
                   onFocus={hat ? undefined : () => setActiveMeasure("cuff")}
@@ -441,23 +506,11 @@ export function GarmentSetupDialog({
               ))}
             {hat ? (
               <>
-                <label>
-                  Crown decreases
-                  <select
-                    value={crownStyle}
-                    onChange={(e) =>
-                      setCrownStyle(e.target.value as CrownStyle)
-                    }
-                  >
-                    <option value="spiral">Spiral · evenly spaced k2tog</option>
-                    <option value="paired">
-                      Four lines · paired ssk and k2tog
-                    </option>
-                    <option value="centred">
-                      Four lines · centred double decreases
-                    </option>
-                  </select>
-                </label>
+                <HatCrownFields
+                  draft={crownDraft}
+                  setDraft={setCrownDraft}
+                  stitches={size?.valid ? size.stitches : undefined}
+                />
                 <label>
                   Brim
                   <select
@@ -465,8 +518,8 @@ export function GarmentSetupDialog({
                     onChange={(e) => setBrim(e.target.value as Brim)}
                   >
                     <option value="none">No brim</option>
-                    <option value="solid">Folded, solid colour</option>
-                    <option value="chart">Folded, separate colourwork</option>
+                    <option value="solid">Foldable, solid colour</option>
+                    <option value="chart">Foldable, separate colourwork</option>
                   </select>
                 </label>
                 {brim === "solid" && (
@@ -479,19 +532,6 @@ export function GarmentSetupDialog({
                       <option value="1x1">1×1 rib · k1, p1</option>
                       <option value="2x2">2×2 rib · k2, p2</option>
                       <option value="stockinette">Stockinette</option>
-                    </select>
-                  </label>
-                )}
-                {brim !== "none" && (
-                  <label>
-                    Brim yarn
-                    <select
-                      value={brimYarn}
-                      onChange={(e) => setBrimYarn(e.target.value)}
-                    >
-                      <option value="background">Main colour</option>
-                      <option value="ink">Contrast</option>
-                      <option value="accent">Brim / cuff</option>
                     </select>
                   </label>
                 )}
@@ -510,15 +550,48 @@ export function GarmentSetupDialog({
                     <option value="2x2">2×2 rib · k2, p2</option>
                   </select>
                 </label>
-                <NumberField
-                  label="Finished foot length (cm)"
-                  value={foot}
-                  set={setFoot}
-                  onFocus={() => setActiveMeasure("foot")}
-                  min={10}
-                  max={36}
-                  step={0.5}
-                />
+                {counts ? (
+                  <NumberField
+                    label="Foot rounds (including toe)"
+                    value={totalFootRounds}
+                    set={setEnteredFootRounds}
+                    min={1}
+                    max={MAX_CHART_ROWS}
+                  />
+                ) : (
+                  <NumberField
+                    label="Finished foot length (cm, including toe)"
+                    value={footMeasurement}
+                    set={setFootMeasurement}
+                    onFocus={() => setActiveMeasure("foot")}
+                    min={10}
+                    max={40}
+                    step="any"
+                  />
+                )}
+                <label className="sock-suggested-toe">
+                  <input
+                    type="checkbox"
+                    checked={toeRounds === undefined}
+                    onChange={(event) =>
+                      setToeRounds(
+                        event.target.checked
+                          ? undefined
+                          : (toe?.suggested ?? 23),
+                      )
+                    }
+                  />
+                  <span>Use suggested toe rounds{toe ? ` (${toe.suggested})` : ""}</span>
+                </label>
+                {toeRounds !== undefined && (
+                  <NumberField
+                    label="Toe rounds"
+                    value={toeRounds}
+                    set={setToeRounds}
+                    min={toe?.min ?? 1}
+                    max={toe?.max ?? MAX_CHART_ROWS}
+                  />
+                )}
                 <label>
                   Heel
                   <select
@@ -547,9 +620,6 @@ export function GarmentSetupDialog({
                     <option value="repeat">Use the leg chart</option>
                     <option value="separate">Draw a separate foot chart</option>
                   </select>
-                  {separateFoot && footRows > 0 && (
-                    <small>{footRows} chart rounds before the toe.</small>
-                  )}
                 </label>
               </>
             )}
@@ -559,12 +629,21 @@ export function GarmentSetupDialog({
               ? `${size.stitches} stitches around · ${size.repeatWidth} stitches per chart repeat${counts ? "" : ` · ${size.finished.toFixed(1)} cm finished circumference`}`
               : "The stitch count must fit the repeat and the shaping."}
           </p>
+          {!hat && toe?.valid && !error && (
+            <p className="garment-help">
+              {counts && `About ${foot.toFixed(1)} cm heel to tip · `}
+              {totalFootRounds - toe.rounds} rounds before the toe +{" "}
+              {toe.rounds} toe rounds. Heel shaping is separate.
+            </p>
+          )}
           {crown && !error && wornHeight !== undefined && (
             <p className="garment-help">
               About {wornHeight.toFixed(1)} cm from{" "}
               {visibleEdge ? "folded edge" : "cast-on edge"} to top · {body}{" "}
-              body + {crown.rounds} crown
-              {visibleEdge ? ` + ${visibleEdge} visible brim` : ""} rounds.
+              body + {crown.rounds} crown rounds.
+              {visibleEdge
+                ? ` With the brim down, the ${visibleEdge}-round brim adds about ${((visibleEdge * 10) / rowGauge).toFixed(1)} cm.`
+                : ""}
             </p>
           )}
           <p className="garment-help">
@@ -608,10 +687,10 @@ export function GarmentSetupDialog({
               onSelect={setActiveMeasure}
             />
           )}
-          {resizeChart && (
+          {(resizeChart || trimArtwork) && (
             <p className="garment-help">
               {trimArtwork
-                ? "This size would trim stitches you’ve edited. Open a resized copy to keep the original intact."
+                ? "This plan would change stitches you’ve already drawn. Open a copy to keep the original intact."
                 : "The chart will resize around your existing stitches without scaling them."}
             </p>
           )}
@@ -631,7 +710,7 @@ export function GarmentSetupDialog({
               {existing
                 ? trimArtwork
                   ? "Open resized copy"
-                  : "Apply sock plan"
+                  : hat ? "Apply hat plan" : "Apply sock plan"
                 : "Open chart"}
             </button>
           </div>

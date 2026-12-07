@@ -53,15 +53,6 @@ export function ColourPalettePanel({
         Colours <span aria-hidden="true">⌄</span>
       </summary>
       <div className="settings-content">
-        <div className="compact-section-action">
-          <button
-            className="text-button"
-            onClick={addColor}
-            disabled={document.palette.length >= MAX_PALETTE_COLOURS}
-          >
-            + Add colour
-          </button>
-        </div>
         <div className="palette-list">
           {document.palette.map((color, index) => (
             <div
@@ -70,8 +61,9 @@ export function ColourPalettePanel({
             >
               <button
                 className="swatch-button"
+                aria-pressed={selectedColor === color.id && !structureAction}
                 aria-label={
-                  document.garment?.kind === "sock"
+                  document.garment
                     ? `Use ${sockPaletteName(color, index)}`
                     : color.name
                       ? `Use ${color.name}`
@@ -103,7 +95,7 @@ export function ColourPalettePanel({
                 <span className="swatch" style={{ background: color.hex }} />
                 <span className="palette-name">
                   <span className="palette-colour-name" title={color.name}>
-                    {document.garment?.kind === "sock"
+                    {document.garment
                       ? sockPaletteName(color, index)
                       : (color.name ?? defaultName(index))}
                   </span>
@@ -119,6 +111,7 @@ export function ColourPalettePanel({
                 <button
                   className="remove-button"
                   aria-label={`Remove colour ${index + 1}`}
+                  title="Remove colour"
                   onClick={() => removeColor(color.id)}
                 >
                   ×
@@ -126,6 +119,16 @@ export function ColourPalettePanel({
               ) : null}
             </div>
           ))}
+        </div>
+        <div className="sidebar-actions">
+          <button
+            type="button"
+            className="secondary-button sidebar-action"
+            onClick={addColor}
+            disabled={document.palette.length >= MAX_PALETTE_COLOURS}
+          >
+            + Add colour
+          </button>
         </div>
         <dialog
           className="share-preview-dialog palette-rename-dialog"

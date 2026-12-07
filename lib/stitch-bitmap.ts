@@ -4,6 +4,7 @@ import { type ChartDocument, stitchActionAt } from "./chart";
 export function stitchBitmap(
   document: ChartDocument,
   noStitchColorId?: string,
+  includeCellOverrides = false,
 ) {
   const palette = new Map(
     document.palette.map(({ id, hex }) => [
@@ -20,7 +21,18 @@ export function stitchBitmap(
         stitchActionAt(document, row, column) === "no-stitch"
           ? noStitchColorId
           : document.cells[row][column];
-      const rgb = id ? palette.get(id) : undefined;
+      const override =
+        includeCellOverrides &&
+        stitchActionAt(document, row, column) !== "no-stitch"
+          ? document.stitchCellColors?.[row]?.[column]
+          : undefined;
+      const rgb = override
+        ? [1, 3, 5].map((offset) =>
+            Number.parseInt(override.slice(offset, offset + 2), 16),
+          )
+        : id
+          ? palette.get(id)
+          : undefined;
       if (!rgb) throw new Error("Choose a yarn colour for no-stitch cells.");
       pixels.set([...rgb, 255], (row * document.width + column) * 4);
     }

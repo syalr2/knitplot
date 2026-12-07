@@ -41,6 +41,7 @@ type Props = {
   sideways?: boolean;
   upsideDown?: boolean;
   fitRequest?: number;
+  fitOnRepeatEntry?: boolean;
   onZoomChange?: (zoom: number) => void;
 };
 export function YokeCanvas({
@@ -60,6 +61,7 @@ export function YokeCanvas({
   sideways: requestedSideways = false,
   upsideDown = false,
   fitRequest = 0,
+  fitOnRepeatEntry = false,
   onZoomChange,
 }: Props) {
   const sideways = requestedSideways && view === "repeat";
@@ -97,6 +99,7 @@ export function YokeCanvas({
     sideways,
     view,
     fitRequest,
+    autoFit: view === "repeat" && fitOnRepeatEntry,
     zoom,
     onZoom: onZoomChange,
   });

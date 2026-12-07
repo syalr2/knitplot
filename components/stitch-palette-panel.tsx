@@ -52,15 +52,25 @@ export function StitchPalettePanel({
         Stitches <span aria-hidden="true">⌄</span>
       </summary>
       <div className="settings-content">
-        <div className="compact-section-action">
+        <div className="sidebar-actions stitch-palette-actions">
           <button
-            className={`text-button ${stitchPickerOpen ? "active" : ""}`}
+            type="button"
+            className="secondary-button sidebar-action"
+            aria-expanded={stitchPickerOpen}
             onClick={() => {
               if (stitchPickerOpen) setStructureAction(null);
               setStitchPickerOpen((open) => !open);
             }}
           >
             + Add stitch
+          </button>
+          <button
+            type="button"
+            className="secondary-button sidebar-action"
+            aria-pressed={structureAction === "knit"}
+            onClick={() => selectStitchAction("knit")}
+          >
+            Remove stitch
           </button>
         </div>
         {stitchPickerOpen ? (
@@ -95,6 +105,7 @@ export function StitchPalettePanel({
               >
                 <button
                   className="swatch-button"
+                  aria-pressed={structureAction === action}
                   aria-label={`Draw ${option?.label ?? action}`}
                   onClick={() => selectStitchAction(action)}
                 >
@@ -146,17 +157,9 @@ export function StitchPalettePanel({
         </div>
         {!stitchPalette.length ? (
           <p className="empty-stitch-palette">
-            Add purl, cast-on, bind-off, shaping, or no-stitch cells to draw
-            them onto your chart.
+            Add a stitch type to draw it on the chart.
           </p>
         ) : null}
-        <button
-          className={`remove-stitch-tool ${structureAction === "knit" ? "selected" : ""}`}
-          aria-pressed={structureAction === "knit"}
-          onClick={() => selectStitchAction("knit")}
-        >
-          Remove stitch
-        </button>
       </div>
     </details>
   );

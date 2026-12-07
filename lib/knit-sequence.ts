@@ -20,7 +20,7 @@ function yarnLabel(document: SequenceContext, colorId: string) {
 export function workedStepLabel(
   document: SequenceContext,
   step: WorkedStep,
-  yoke: boolean,
+  showShapingYarn: boolean,
 ) {
   const yarn = yarnLabel(document, step.colorId);
   if (step.action === "knit")
@@ -28,13 +28,13 @@ export function workedStepLabel(
       ? "Skip"
       : yarn;
   const stitch = stitchActionLabel(step.action);
-  return yoke && yarn !== "MC" ? `${stitch}(${yarn})` : stitch;
+  return showShapingYarn && yarn !== "MC" ? `${stitch}(${yarn})` : stitch;
 }
 
 export function rowSequence(
   document: SequenceContext,
   ordered: WorkedStep[],
-  yoke: boolean,
+  showShapingYarn: boolean,
 ) {
   return ordered.reduce<
     Array<{
@@ -52,14 +52,14 @@ export function rowSequence(
       if (
         isEdgeAction &&
         previous?.action === step.action &&
-        (!yoke || previous.colorId === step.colorId)
+        (!showShapingYarn || previous.colorId === step.colorId)
       )
         previous.count += 1;
       else
         runs.push({
           action: step.action,
           colorId: step.colorId,
-          label: workedStepLabel(document, step, yoke),
+          label: workedStepLabel(document, step, showShapingYarn),
           count: 1,
           showCount: isEdgeAction,
         });
@@ -72,7 +72,7 @@ export function rowSequence(
       runs.push({
         action: step.action,
         colorId: step.colorId,
-        label: workedStepLabel(document, step, yoke),
+        label: workedStepLabel(document, step, showShapingYarn),
         count: 1,
         showCount: true,
       });

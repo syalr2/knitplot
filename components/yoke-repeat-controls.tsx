@@ -48,9 +48,10 @@ export function YokeRepeatControls({
     <>
       <div className="yoke-editing-scope" data-tour="yoke-editing-scope">
         <label>
-          Viewing&nbsp;repeat
+          <span className="repeat-field-label">Repeat</span>
           <select
             aria-label="Viewing repeat"
+            title="Viewing repeat"
             value={tools.repeat}
             onChange={(event) => tools.setRepeat(Number(event.target.value))}
           >
@@ -66,7 +67,7 @@ export function YokeRepeatControls({
           </select>
         </label>
         <label>
-          Edit:
+          <span className="repeat-field-label">Edit</span>
           <select
             aria-label="Edit scope"
             title={
@@ -102,11 +103,25 @@ export function YokeRepeatControls({
           </select>
         </label>
         <button
-          className="secondary-button"
+          className="secondary-button copy-repeat-trigger"
+          aria-label="Copy repeat…"
+          title="Copy repeat…"
           aria-haspopup="dialog"
           onClick={() => open("copy")}
         >
-          Copy repeat…
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            aria-hidden="true"
+          >
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" />
+            <path d="M10 3H4a1 1 0 0 0-1 1v6" strokeLinecap="round" />
+          </svg>
+          <span className="copy-repeat-label">Copy repeat…</span>
         </button>
         {tools.group.length > 0 && !tools.group.includes(tools.repeat) ? (
           <span>Repeat {viewingNumber} is outside the edit group.</span>

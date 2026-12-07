@@ -50,35 +50,17 @@
 .yoke-gauge-field {
   display: grid;
   gap: 5px;
-  margin: 8px 0;
 }
 .yoke-gauge-field input,
 .yoke-gauge-field select {
   min-width: 0;
   width: 100%;
 }
-.yoke-gauge-panel .yoke-hint {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-  margin: 8px 0 12px;
-}
-.yoke-gauge-panel .yoke-update-gauge {
-  font-size: 12px;
-  min-height: 32px;
-  width: 100%;
-}
-.yoke-gauge-panel .text-button {
-  font-size: 11px;
-  line-height: 1.5;
-  margin-top: 8px;
-  text-align: left;
-}
 .yoke-editing-scope .secondary-button {
   font-size: 12px;
   min-height: 32px;
 }
-.editor > .yoke-view-tabs {
+.editor .yoke-view-tabs {
   margin: 0;
   padding: 16px 20px 6px;
 }
@@ -303,17 +285,6 @@
   margin: 0;
   padding: 0 20px 12px;
   color: #675b47;
-}
-.yoke-selection-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  width: 100%;
-}
-.yoke-selection-tools button {
-  font-size: 12px;
-  min-height: 30px;
 }
 .yoke-canvas-scroll canvas {
   display: block;

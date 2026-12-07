@@ -9,7 +9,7 @@ import { HttpError } from "./http";
 import { yokeProjectSchema } from "./yoke-project";
 import { yokeChart } from "./yoke-chart";
 import { gaugeMeasurementSchema } from "./gauge-schema";
-import { sockHeels } from "./garment-studio";
+import { garmentChartLayout, hatCrown, hatCrownColours, hatCrownPlan, sockHeels } from "./garment-studio";
 import { sockSectionSizes } from "./sock-knit-sections";
 import { maxFloatLimit } from "./float-warnings";
 import { MAX_COLOUR_NAME_LENGTH, MAX_PALETTE_COLOURS } from "./palette-colours";
@@ -31,6 +31,7 @@ export const chartDocumentSchema = z
         repeats: z.number().int().min(1).max(24),
         trimRounds: z.number().int().min(1).max(100),
         footLength: z.number().min(10).max(40),
+        toeRounds: dimension(MAX_CHART_ROWS).optional(),
         footColourwork: z.boolean().optional(),
         footChartRows: dimension(MAX_CHART_ROWS).optional(),
         heel: z.enum(sockHeels),
@@ -40,6 +41,10 @@ export const chartDocumentSchema = z
         brim: z.enum(["none", "solid", "chart"]),
         brimYarn: z.string().min(1).max(200),
         crownStyle: z.enum(["spiral", "paired", "centred"]).optional(),
+        spiralPlainRounds: z.number().int().min(0).max(3).optional(),
+        crownDecreaseRounds: z.array(dimension(MAX_CHART_ROWS)).min(1).max(64).optional(),
+        crownStartOffset: z.number().int().min(0).max(63).optional(),
+        crownColours: z.array(z.array(z.string().min(1).max(200)).max(256)).max(MAX_CHART_ROWS).optional(),
         brimRib: z.enum(["1x1", "2x2", "stockinette"]).optional(),
         cuffRib: z.enum(["1x1", "2x2"]).optional(),
       })
@@ -96,6 +101,27 @@ export const chartDocumentSchema = z
       .optional(),
   })
   .superRefine((doc, ctx) => {
+    const garment = doc.garment;
+    if (garment?.crownColours) {
+      const palette = new Set(doc.palette.map(({ id }) => id));
+      if (!hatCrownColours(doc as ChartDocument) || garment.crownColours.some((row) => row.some((id) => !palette.has(id)))) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["garment", "crownColours"],
+          message: "Crown colours must match the live stitches and use the chart palette.",
+        });
+      }
+    }
+    if (garment?.crownDecreaseRounds || garment?.crownStartOffset !== undefined) {
+      const stitches = doc.width * garment.repeats;
+      const error = garment.kind !== "hat" || stitches < 24 || stitches > 256 || stitches % 4
+        ? "Custom crown shaping needs a supported hat cast-on."
+        : hatCrown(stitches, garment.crownStyle, garment.spiralPlainRounds, {
+            decreaseRounds: garment.crownDecreaseRounds,
+            startOffset: garment.crownStartOffset,
+          }).placementError;
+      if (error) ctx.addIssue({ code: "custom", path: ["garment"], message: error });
+    }
     if (
       doc.garment?.footChartRows &&
       (doc.garment.kind !== "sock" || doc.garment.footChartRows >= doc.height)
@@ -190,6 +216,9 @@ export const previewSettingsSchema = z
   .object({
     yokeView: z.enum(["whole", "repeat", "chart", "front", "back"]).optional(),
     sockChartView: z.enum(["leg", "foot", "both"]).optional(),
+    hatChartView: z.enum(["repeat", "whole"]).optional(),
+    hatViewingRepeat: z.number().int().min(0).max(255).optional(),
+    hatEditScope: z.enum(["one", "all"]).optional(),
     drawingUpsideDown: z.boolean().optional(),
     floatWarningsEnabled: z.boolean().optional(),
     floatWarningLimit: z.number().int().min(1).max(maxFloatLimit).optional(),
@@ -211,8 +240,10 @@ export function createPreviewSettings(value: unknown = {}): PreviewSettings {
   return previewSettingsSchema.parse(value);
 }
 export const knitProgressSchema = z.object({
-  row: z.number().int().min(1).max(MAX_CHART_ROWS).default(1),
-  stitch: z.number().int().min(0).max(MAX_CHART_STITCHES).default(0),
+  // A hat combines a stored chart, up to 100 solid brim rounds and
+  // up to MAX_CHART_ROWS crown rounds plus the paired finishing round.
+  row: z.number().int().min(1).max(MAX_CHART_ROWS * 2 + 101).default(1),
+  stitch: z.number().int().min(0).max(Math.max(MAX_CHART_STITCHES, 256)).default(0),
   section: z.number().int().min(0).max(39).optional(),
   viewSection: z.number().int().min(0).max(319).optional(),
   sectionColumns: z.number().int().min(25).max(200).optional(),
@@ -230,6 +261,17 @@ export function clampKnitProgress(
   document: ChartDocument,
 ): KnitProgress {
   const { section, ...rest } = progress;
+  if (document.garment?.kind === "hat") {
+    const layout = garmentChartLayout(document);
+    if (layout?.valid) {
+      const { settings, stitches } = layout;
+      const crown = hatCrownPlan(settings, stitches);
+      const baseRounds = document.height + (settings.brim === "solid" ? settings.trimRounds : 0);
+      const row = Math.min(progress.row, baseRounds + crown.rounds);
+      const endingStitches = crown.counts[Math.max(0, row - baseRounds)];
+      return { ...rest, row, stitch: Math.min(progress.stitch, endingStitches) };
+    }
+  }
   return {
     ...rest,
     row: Math.min(progress.row, document.height),

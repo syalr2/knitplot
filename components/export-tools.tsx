@@ -21,6 +21,7 @@ import { DraftChartLinkDialog } from "./draft-chart-link-dialog";
 
 type Props = {
   document: ChartDocument;
+  imageDocument?: ChartDocument;
   tabId: string;
   previewCanvasRef: RefObject<HTMLCanvasElement | null>;
   onOpenProject: (document: ChartDocument) => void;
@@ -144,7 +145,7 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
   ) {
     context.fillText(
       String(column),
-      left + (column - 0.5) * cellWidth,
+      left + (document.garment?.kind === "hat" ? document.width - column + 0.5 : column - 0.5) * cellWidth,
       top - 10,
     );
   }
@@ -175,6 +176,7 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
 
 export function ExportTools({
   document,
+  imageDocument = document,
   tabId,
   previewCanvasRef,
   onOpenProject,
@@ -201,7 +203,7 @@ export function ExportTools({
   const [confirmingBitmap, setConfirmingBitmap] = useState(false);
   const [noStitchColorId, setNoStitchColorId] = useState("");
   const [message, setMessage] = useState("");
-  const hasNoStitch = document.stitchActions?.some((row) =>
+  const hasNoStitch = imageDocument.stitchActions?.some((row) =>
     row.includes("no-stitch"),
   );
 
@@ -251,7 +253,7 @@ export function ExportTools({
   async function downloadChart(showGrid: boolean) {
     try {
       downloadBlob(
-        await canvasBlob(renderChart(document, showGrid)),
+        await canvasBlob(renderChart(imageDocument, showGrid)),
         fileName(document.name, showGrid ? "chart.png" : "chart-no-grid.png"),
       );
       setMessage("Chart downloaded.");
@@ -263,7 +265,7 @@ export function ExportTools({
 
   async function downloadBitmap() {
     try {
-      const bitmap = stitchBitmap(document, noStitchColorId);
+      const bitmap = stitchBitmap(imageDocument, noStitchColorId, imageDocument !== document);
       const canvas = window.document.createElement("canvas");
       canvas.width = bitmap.width;
       canvas.height = bitmap.height;
@@ -521,7 +523,7 @@ export function ExportTools({
               aria-expanded={confirmingBitmap}
               onClick={() => {
                 setMessage("");
-                if (hasStructuralStitches(document)) {
+                if (hasStructuralStitches(imageDocument)) {
                   setConfirmingBitmap((value) => !value);
                 } else {
                   void downloadBitmap();
@@ -601,7 +603,7 @@ export function ExportTools({
         />
       )}
       <Link
-        className="primary-button knit-mode-button chart-club-link"
+        className="secondary-button chart-club-link"
         href="/chart-club"
         onNavigate={onNavigateAway}
       >

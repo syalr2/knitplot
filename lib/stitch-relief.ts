@@ -69,7 +69,7 @@ export function createStitchReliefSampler({
     const t = 1 - distance / feather;
     return 0.5 * t * t * (3 - 2 * t);
   }
-  return (stitch: number, course: number) => {
+  const sample = (stitch: number, course: number) => {
     const column = Math.floor(stitch);
     const row = Math.floor(course);
     const x = stitch - column;
@@ -88,4 +88,7 @@ export function createStitchReliefSampler({
       : b;
     return top + wy * (bottom - top);
   };
+  // Layouts with overlapping stitch-sized crops already own their edge
+  // blending. Read the selected photo cell without feathering twice.
+  return Object.assign(sample, { crop: texel });
 }

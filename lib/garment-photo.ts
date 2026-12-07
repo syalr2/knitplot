@@ -1,10 +1,11 @@
 import type { ChartDocument } from "./chart";
+import { renderHatPhoto, type HatPhotoView } from "./hat-photo";
 import {
   garmentChartLayout,
   resolveSockYarn,
-  hatCrown,
-  sockShaping,
+  plannedSockFootRows,
   sockPartRows,
+  sockToeSchedule,
   sockToeStitchesAfterRounds,
   type Heel,
 } from "./garment-studio";
@@ -20,6 +21,7 @@ import {
   shortRowHeelCorner,
   shortRowHeelLowerEdge,
   shortRowHeelPatchTip,
+  shortRowHeelTurnTip,
   shortRowHeelUpperEdge,
 } from "./sock-flat-lay";
 import {
@@ -28,7 +30,6 @@ import {
 } from "./stitch-relief";
 
 type RGB = readonly [number, number, number];
-const tau = 2 * Math.PI;
 const clamp = (n: number, low = 0, high = 1) =>
   Math.min(high, Math.max(low, n));
 const wrap = (n: number, size: number) => ((n % size) + size) % size;
@@ -58,7 +59,8 @@ const sockTop = 45;
 const sockLegEnd = 237;
 const sockLegSpan = sockLegEnd - sockTop;
 const sockLegWidth = 133;
-const sockFootWidth = 123;
+const flatSockFootWidth = 131;
+const flapSockFootWidth = 123;
 const turnAngle = Math.atan2(footCos, footSin);
 
 // The straight foot is defined in its own frame, not by guessing horizontal
@@ -69,19 +71,18 @@ function footPoint(along: number, across: number): [number, number] {
     284 + along * footSin + across * footCos,
   ];
 }
-const halfFoot = sockFootWidth / 2;
 const sockOutline = [
   ["M", 143, 45],
   ["L", 276, 45],
   ["C", 274, 111, 272, 174, 275, 226],
 ] as const;
-const sockInstepOutline = [
+const sockInstepOutline = (halfFoot: number) => [
   ["C", 277, 253, 290, 275, ...footPoint(72, -halfFoot)],
 ] as const;
-const flapInstepOutline = [
+const flapInstepOutline = (halfFoot: number) => [
   ["C", 278, 253, 301, 282, ...footPoint(72, -halfFoot)],
 ] as const;
-const sockFootOutline = [
+const sockFootOutline = (halfFoot: number) => [
   [
     "C",
     ...footPoint(106, -halfFoot),
@@ -121,8 +122,18 @@ const flapHeelOutline = [
   ["C", 134, 338, 119, 322, 123, 300],
   ["C", 129, 268, 141, 251, 141, 219],
 ] as const;
-const shortRowHeelOutline = [
-  ["C", 203, 364, 187, 354, ...shortRowHeelCorner[0]],
+const shortRowHeelOutline = (halfFoot: number) => [
+  [
+    "C",
+    // Match the straight sole's tangent before easing into the heel.
+    // Keep this handle on the foot side of the axial scaling break.
+    ...footPoint(footStart + 2, halfFoot),
+    // Continue into the existing heel pocket along its own tangent.
+    ...shortRowHeelCorner[0].map(
+      (value, axis) => value + 1.3 * (value - shortRowHeelCorner[1][axis]),
+    ),
+    ...shortRowHeelCorner[0],
+  ],
   [
     "C",
     ...shortRowHeelCorner[1],
@@ -156,33 +167,55 @@ export function sockPreviewGeometry(
   footCm: number,
   circumference: number,
   heel: Heel = "short-row",
+  shaped?: { footScale: number; toeScale: number },
 ) {
   const girth = clamp(circumference / 20, 0.55, 1.75);
   const legScale = clamp(legCm / (18 * girth), 0.07, 5);
-  const footScale = clamp(footCm / (27 * girth), 0.36, 1.85);
+  const footScale =
+    shaped?.footScale ?? clamp(footCm / (27 * girth), 0.36, 1.85);
+  const toeScale = shaped?.toeScale ?? footScale;
   const legShift = sockLegSpan * (legScale - 1);
-  function stretchFoot(x: number, y: number, scale: number): [number, number] {
+  const footWidth = heel === "flap" ? flapSockFootWidth : flatSockFootWidth;
+  const halfFoot = footWidth / 2;
+  function stretchFoot(
+    x: number,
+    y: number,
+    inverse = false,
+  ): [number, number] {
     const along = (x - 210) * footCos + (y - 284) * footSin;
-    const shift = Math.max(0, along - footStart) * (scale - 1);
+    const split = footStart + (toeStart - footStart) * footScale;
+    const mapped =
+      along <= footStart
+        ? along
+        : inverse
+          ? along < split
+            ? footStart + (along - footStart) / footScale
+            : toeStart + (along - split) / toeScale
+          : along < toeStart
+            ? footStart + (along - footStart) * footScale
+            : split + (along - toeStart) * toeScale;
+    const shift = mapped - along;
     return [x + shift * footCos, y + shift * footSin];
   }
   function project(x: number, y: number): [number, number] {
     if (y < sockLegEnd) return [x, sockTop + (y - sockTop) * legScale];
-    const [footX, footY] = stretchFoot(x, y, footScale);
+    const [footX, footY] = stretchFoot(x, y);
     return [footX, footY + legShift];
   }
   function unproject(x: number, y: number): [number, number] {
     return y < sockLegEnd + legShift
       ? [x, sockTop + (y - sockTop) / legScale]
-      : stretchFoot(x, y - legShift, 1 / footScale);
+      : stretchFoot(x, y - legShift, true);
   }
   const points: Array<[number, number]> = [];
   const path =
     [
       ...sockOutline,
-      ...(heel === "flap" ? flapInstepOutline : sockInstepOutline),
-      ...sockFootOutline,
-      ...(heel === "flap" ? flapHeelOutline : shortRowHeelOutline),
+      ...(heel === "flap"
+        ? flapInstepOutline(halfFoot)
+        : sockInstepOutline(halfFoot)),
+      ...sockFootOutline(halfFoot),
+      ...(heel === "flap" ? flapHeelOutline : shortRowHeelOutline(halfFoot)),
       ...sockBack,
     ]
       .map(([command, ...coordinates]) => {
@@ -204,7 +237,7 @@ export function sockPreviewGeometry(
     legScale,
     footScale,
     legWidth: sockLegWidth,
-    footWidth: sockFootWidth,
+    footWidth,
     bounds: {
       left: Math.min(...xs),
       right: Math.max(...xs),
@@ -236,22 +269,171 @@ export function sockPreviewHeelAnchor(
   return buildSockHeelEdgeJoin(upper, lower, tip, reach, bodyRows);
 }
 
+export function fitSockPreviewRounds(
+  layout: NonNullable<ReturnType<typeof garmentChartLayout>>,
+  footChartRows: number,
+) {
+  const { settings, stitches, bodyRows, rowGauge } = layout;
+  const legCm = ((bodyRows + settings.trimRounds) * 10) / rowGauge;
+  const trim = settings.trimRounds;
+  const flatSock = settings.heel !== "flap";
+  const toe = sockToeSchedule(stitches, settings.toeRounds);
+  const footRounds = Math.max(
+    1,
+    footChartRows ||
+      plannedSockFootRows(
+        stitches,
+        settings.footLength,
+        rowGauge,
+        settings.heel,
+        settings.toeRounds,
+      ),
+  );
+  const stitchLayout = createSockStitchLayout(
+    stitches,
+    trim,
+    bodyRows,
+    settings.heel,
+  );
+  const toeRound = stitchLayout.firstFoot + footRounds;
+
+  // Finished length includes the distance behind the ankle as well as the toe.
+  // The flat lay is a relaxed illustration, not a fit diagram. The narrowest
+  // plans get a little visual width in both panels, without changing stitch
+  // counts. Ease out the allowance on wider socks to keep sizing discernible.
+  const slenderness = (2 * settings.footLength) / layout.finished;
+  const spread = flatSock ? 1 + 0.12 * ease((slenderness - 2) / 0.75) : 1;
+  const illustratedCircumference = layout.finished * spread;
+  const unitsPerCm = (2 * sockLegWidth) / illustratedCircumference;
+  const heelBack = flatSock ? shortRowHeelTurnTip : { x: 123, y: 300 };
+  const heelAlong =
+    (heelBack.x - 210) * footCos + (heelBack.y - 284) * footSin;
+  const measuredSpan = Math.max(
+    (toeTip - footStart) * 0.2,
+    heelAlong + settings.footLength * unitsPerCm - footStart,
+  );
+  const toeSpan = Math.min(
+    measuredSpan * 0.8,
+    (toe.rounds * 10 * unitsPerCm) / rowGauge,
+  );
+  const sock = sockPreviewGeometry(
+    legCm,
+    settings.footLength,
+    illustratedCircumference,
+    settings.heel,
+    {
+      footScale: (measuredSpan - toeSpan) / (toeStart - footStart),
+      toeScale: toeSpan / (toeTip - toeStart),
+    },
+  );
+  // The planned afterthought uses the same visual join as short-row;
+  // its construction and written instructions are still separate.
+  const buildJoin = (sock: ReturnType<typeof sockPreviewGeometry>) => {
+    const [originX, originY] = sock.project(210, 284);
+    const legRounds = trim + bodyRows;
+    let rowPitch = (originY - sockTop) / legRounds;
+    // The independent flap grid ends earlier than the front leg.
+    // Keep the prior pitch for its slipped rows and pickup texture.
+    const flapRowPitch =
+      ((284 - (132 * (1 - footSin)) / footCos - sockTop) * sock.legScale +
+        132 * 0.135) /
+      (trim + bodyRows);
+    const stitchPitch = (2 * sockLegWidth) / stitches;
+    const radius = 128;
+    if (flatSock) {
+      // The straight shaft plus the first half of the bend contain
+      // exactly the cuff and leg rounds. Do not borrow rows from the foot.
+      const halfArc = (radius * turnAngle) / 2;
+      const tangent = radius * Math.tan(turnAngle / 2);
+      rowPitch = (originY - sockTop - tangent + halfArc) / legRounds;
+    }
+    const flatJoin = flatSock
+      ? buildFlatSockJoin(turnAngle, radius, rowPitch, rowPitch, stitchPitch)
+      : undefined;
+    const join =
+      flatJoin ??
+      buildSockInstepJoin(turnAngle, rowPitch, stitchPitch, true, true, true);
+    const baseFrame = (x: number, y: number) => {
+      const { round, column } = join.frame(x - originX, y - originY);
+      const across = column * stitchPitch;
+      return {
+        round: flatJoin
+          ? mapSockHeelCourses(round, across, radius, flatJoin.edgeRounds)
+          : round,
+        across,
+      };
+    };
+    const anchor = flatJoin
+      ? sockPreviewHeelAnchor(
+          sock.project,
+          baseFrame,
+          1.45 * flatJoin.edgeRounds,
+          bodyRows,
+        )
+      : undefined;
+    const rawRound = (x: number, y: number) => {
+      const { round, across } = baseFrame(x, y);
+      return anchor ? anchor(round, across) : round;
+    };
+    const [toeX, toeY] = sock.project(...footPoint(toeStart, 0));
+    const [tipX, tipY] = sock.project(...footPoint(toeTip, 0));
+    const toeCourse = Math.max(0.01, rawRound(toeX, toeY));
+    const tipCourse = Math.max(toeCourse + 0.01, rawRound(tipX, tipY));
+    // Keep the heel lip and leg registered. Share any pitch correction over
+    // the foot instead of stretching the outline or pinching a few courses.
+    const transition = Math.min(3, toeCourse / 2, footRounds / 2);
+    const slope = (footRounds - transition / 2) / (toeCourse - transition / 2);
+    const footCourse = (round: number) => {
+      if (round <= 0) return round;
+      if (round >= toeCourse)
+        return footRounds + ((round - toeCourse) * toe.rounds) / (tipCourse - toeCourse);
+      if (round < transition)
+        return round + ((slope - 1) * round * round) / (2 * transition);
+      return transition + ((slope - 1) * transition) / 2 + (round - transition) * slope;
+    };
+    const frame = (x: number, y: number) => {
+      const { round, across } = baseFrame(x, y);
+      return {
+        round: legRounds + footCourse(anchor ? anchor(round, across) : round),
+        across,
+      };
+    };
+    return {
+      rowPitch,
+      flapRowPitch,
+      toeStartRound: frame(toeX, toeY).round,
+      frame,
+    };
+  };
+  return {
+    sock,
+    joinedInstep: buildJoin(sock),
+    stitchLayout,
+    toe,
+    toeRound,
+    footRounds,
+    unitsPerCm,
+  };
+}
+
 export function renderGarmentPhoto(
   ctx: CanvasRenderingContext2D,
   relief: ImageData,
   chart: ChartDocument,
   angle: number,
   showBrim: boolean,
+  hatView: HatPhotoView = "side",
+  hatTilt?: number,
+  hatInteractive = false,
 ) {
+  if (chart.garment?.kind === "hat")
+    return renderHatPhoto(ctx, relief, chart, angle, showBrim, hatView, [], hatTilt, hatInteractive);
   const layout = garmentChartLayout(chart);
   if (!layout?.valid) return;
-  const { settings, stitches, bodyRows, brimRows, rowGauge, stitchGauge } =
-    layout;
+  const { settings, stitches, bodyRows } = layout;
   const { width, height } = ctx.canvas;
-  const px = width / 560;
   const colors = new Map(chart.palette.map(({ id, hex }) => [id, rgb(hex)]));
   const main = rgb(chart.palette[0].hex);
-  const brim = colors.get(settings.brimYarn) ?? main;
   const heelYarn = rgb(resolveSockYarn(chart, settings.heelYarn).hex);
   const cuffYarn = rgb(resolveSockYarn(chart, settings.cuffYarn).hex);
   const toeYarn = rgb(resolveSockYarn(chart, settings.toeYarn).hex);
@@ -259,175 +441,36 @@ export function renderGarmentPhoto(
     colors.get(chart.cells[round]?.[wrap(Math.floor(col), chart.width)]) ??
     main;
   const sample = createStitchReliefSampler(relief);
-  const hat = settings.kind === "hat";
-  const sock = hat
-    ? undefined
-    : sockPreviewGeometry(
-        ((bodyRows + settings.trimRounds) * 10) / rowGauge,
-        settings.footLength,
-        layout.finished,
-        settings.heel,
-      );
-  const sockBox = sock?.bounds;
-  const sockScale = sockBox
-    ? Math.min(
-        (width - 104) / (sockBox.right - sockBox.left),
-        (height - 78) / (sockBox.bottom - sockBox.top),
-      )
-    : 1;
-  const sockX = sockBox
-    ? width / 2 - ((sockBox.left + sockBox.right) * sockScale) / 2
-    : 0;
-  const sockY = sockBox
-    ? height / 2 - ((sockBox.top + sockBox.bottom) * sockScale) / 2
-    : 0;
-  ctx.clearRect(0, 0, width, height);
-  if (sock) {
-    const outline = new Path2D(sock.path);
-    ctx.save();
-    ctx.translate(sockX, sockY);
-    ctx.scale(sockScale, sockScale);
-    ctx.fillStyle = "#fff";
-    ctx.fill(outline);
-    ctx.restore();
-  }
-  const raster = hat
-    ? ctx.createImageData(width, height)
-    : ctx.getImageData(0, 0, width, height);
-  const output = raster.data;
-  const crown = hat ? hatCrown(stitches, settings.crownStyle) : undefined;
-  const trim =
-    hat && (!showBrim || settings.brim === "none") ? 0 : settings.trimRounds;
-  const flatSock = Boolean(sock && settings.heel !== "flap");
-  const hatRounds = bodyRows + (crown?.rounds ?? 0) + trim;
-  const nativeRadius = hat
-    ? clamp(154 + (layout.finished - 50) * 1.7, 125, 176)
-    : 1;
-  const nativeHeight = hat
-    ? clamp(
-        (nativeRadius * tau * hatRounds * stitchGauge) / (stitches * rowGauge),
-        150,
-        1100,
-      )
-    : 1;
-  const hatScale = Math.min(1, 442 / nativeHeight);
-  const radius0 = nativeRadius * hatScale;
-  const height0 = nativeHeight * hatScale;
-  const brimRatio = hat ? trim / (bodyRows + (crown?.rounds ?? 0) + trim) : 0;
-  const crownRatio = hat
-    ? (crown?.rounds ?? 0) / (bodyRows + (crown?.rounds ?? 0) + trim)
-    : 0;
-  const hatBottom = (height / px + height0) / 2 - 5;
-  // The planned afterthought uses the same visual join as short-row;
-  // its construction and written instructions are still separate.
-  const joinedInstep = sock
-    ? (() => {
-        const [originX, originY] = sock.project(210, 284);
-        const legRounds = trim + bodyRows;
-        let rowPitch = (originY - sockTop) / legRounds;
-        // The independent flap grid ends earlier than the front leg.
-        // Keep the prior pitch for its slipped rows and pickup texture.
-        const flapRowPitch =
-          ((284 - (132 * (1 - footSin)) / footCos - sockTop) * sock.legScale +
-            132 * 0.135) /
-          (trim + bodyRows);
-        const stitchPitch = (2 * sockLegWidth) / stitches;
-        const radius = 128;
-        if (flatSock) {
-          // The straight shaft plus the first half of the bend contain
-          // exactly the cuff and leg rounds. Do not borrow rows from the foot.
-          const halfArc = (radius * turnAngle) / 2;
-          const tangent = radius * Math.tan(turnAngle / 2);
-          rowPitch = (originY - sockTop - tangent + halfArc) / legRounds;
-        }
-        const flatJoin = flatSock
-          ? buildFlatSockJoin(
-              turnAngle,
-              radius,
-              rowPitch,
-              rowPitch,
-              stitchPitch,
-            )
-          : undefined;
-        const join =
-          flatJoin ??
-          buildSockInstepJoin(
-            turnAngle,
-            rowPitch,
-            stitchPitch,
-            true,
-            true,
-            true,
-          );
-        const baseFrame = (x: number, y: number) => {
-          const { round, column } = join.frame(x - originX, y - originY);
-          const across = column * stitchPitch;
-          return {
-            round: flatJoin
-              ? mapSockHeelCourses(round, across, radius, flatJoin.edgeRounds)
-              : round,
-            across,
-          };
-        };
-        const anchor = flatJoin
-          ? sockPreviewHeelAnchor(
-              sock.project,
-              baseFrame,
-              1.45 * flatJoin.edgeRounds,
-              bodyRows,
-            )
-          : undefined;
-        const frame = (x: number, y: number) => {
-          const { round, across } = baseFrame(x, y);
-          return {
-            round: legRounds + (anchor ? anchor(round, across) : round),
-            across,
-          };
-        };
-        const [toeX, toeY] = sock.project(...footPoint(toeStart, 0));
-        return {
-          rowPitch,
-          flapRowPitch,
-          toeStartRound: frame(toeX, toeY).round,
-          frame,
-        };
-      })()
-    : undefined;
-  const stitchLayout =
-    sock && createSockStitchLayout(stitches, trim, bodyRows, settings.heel);
   const footChartRows = sockPartRows(chart);
+  const { sock, joinedInstep, stitchLayout, toe, toeRound } =
+    fitSockPreviewRounds(layout, footChartRows);
+  const halfFoot = sock.footWidth / 2;
+  const flatSock = settings.heel !== "flap";
+  const sockBox = sock.bounds;
+  const sockScale = Math.min(
+    (width - 104) / (sockBox.right - sockBox.left),
+    (height - 78) / (sockBox.bottom - sockBox.top),
+  );
+  const sockX = width / 2 - ((sockBox.left + sockBox.right) * sockScale) / 2;
+  const sockY = height / 2 - ((sockBox.top + sockBox.bottom) * sockScale) / 2;
+  ctx.clearRect(0, 0, width, height);
+  const outline = new Path2D(sock.path);
+  ctx.save();
+  ctx.translate(sockX, sockY);
+  ctx.scale(sockScale, sockScale);
+  ctx.fillStyle = "#fff";
+  ctx.fill(outline);
+  ctx.restore();
+  const raster = ctx.getImageData(0, 0, width, height);
+  const output = raster.data;
   const toeCounts = sock
-    ? Array.from(
-        { length: sockShaping(stitches).wedgeRounds + 1 },
-        (_, rounds) => sockToeStitchesAfterRounds(stitches, rounds),
+    ? Array.from({ length: toe.rounds + 1 }, (_, rounds) =>
+        sockToeStitchesAfterRounds(stitches, rounds, settings.toeRounds),
       )
     : [];
-  function hatRadius(v: number, x: number) {
-    const start = clamp(1 - crownRatio * 1.16, 0.35, 0.84);
-    const t = clamp((v - start) / (1 - start));
-    const progress = crown
-      ? clamp((v - (1 - crownRatio)) / crownRatio) * crown.rounds
-      : 0;
-    const round = Math.floor(progress);
-    const remaining = crown
-      ? mix(
-          crown.counts[round],
-          crown.counts[Math.min(round + 1, crown.rounds)],
-          progress - round,
-        ) / stitches
-      : 1;
-    const taper = hatCrownProfile(t, remaining);
-    const roll =
-      trim && v < brimRatio
-        ? 1.022 + 0.017 * Math.sin(Math.PI * clamp(v / brimRatio))
-        : 1;
-    return radius0 * taper * roll * (1 + 0.012 * Math.sin(v * 13 + x * 0.016));
-  }
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = (y * width + x) * 4;
-      const sx = x / px,
-        sy = y / px;
       let alpha = 1,
         yarn = main,
         column = 0,
@@ -437,92 +480,7 @@ export function renderGarmentPhoto(
         flatCuff = false,
         heelFibre = 127,
         heelTextureWeight = 0;
-      if (hat) {
-        const dx = sx - 280;
-        let v = (hatBottom - sy) / height0;
-        if (v < -0.16 || v >= 1.008 || Math.abs(dx) > radius0 * 1.08) continue;
-        // Invert the modest viewing tilt before sampling the stitch grid.
-        let radius = hatRadius(v, dx);
-        for (let k = 0; k < 3; k++) {
-          const depth = Math.sqrt(Math.max(0, radius * radius - dx * dx));
-          v = (hatBottom + depth * 0.15 - sy) / height0;
-          radius = hatRadius(v, dx);
-        }
-        alpha = clamp(
-          Math.min(radius - Math.abs(dx), v * height0, (1 - v) * height0) * px +
-            0.45,
-        );
-        if (!alpha || !radius) continue;
-        const lateral = clamp(dx / radius, -1, 1);
-        const front = Math.sqrt(Math.max(0, 1 - lateral * lateral));
-        const radial = (Math.asin(lateral) + angle) / tau;
-        const bodyV = clamp(
-          (v - brimRatio) / Math.max(0.03, 1 - brimRatio - crownRatio),
-        );
-        const onBrim = trim > 0 && v < brimRatio;
-        const onCrown = v > 1 - crownRatio;
-        const crownV = clamp(
-          (v - (1 - crownRatio)) / Math.max(0.01, crownRatio),
-        );
-        const columns =
-          onCrown && crown
-            ? crown.counts[
-                Math.min(crown.rounds, Math.floor(crownV * crown.rounds))
-              ]
-            : stitches;
-        column = columns * radial;
-        if (onBrim) {
-          course = clamp(v / brimRatio) * trim;
-          yarn = brimRows
-            ? stitch(
-                chart.height -
-                  1 -
-                  clamp(loopRound(course, column), 0, brimRows - 1),
-                column,
-              )
-            : brim;
-          rib =
-            brimRows || settings.brimRib === "stockinette"
-              ? 0
-              : settings.brimRib === "2x2"
-                ? 2
-                : 1;
-        } else if (onCrown) {
-          course = trim + bodyRows + crownV * (crown?.rounds ?? 0);
-        } else {
-          course = trim + bodyV * bodyRows;
-          yarn = stitch(
-            bodyRows -
-              1 -
-              clamp(loopRound(bodyV * bodyRows, column), 0, bodyRows - 1),
-            column,
-          );
-        }
-        light =
-          0.75 +
-          0.26 * front -
-          0.13 * lateral +
-          0.13 * Math.sin(crownV * 2.3) * front;
-        if (onCrown && crown) {
-          const phase = radial * tau * crown.wedges;
-          const direction =
-            settings.crownStyle === "paired"
-              ? 0
-              : settings.crownStyle === "centred"
-                ? Math.PI
-                : crownV * 1.7;
-          const fold = Math.max(0, Math.cos(phase + direction));
-          light -=
-            (settings.crownStyle === "centred" ? 0.095 : 0.07) *
-            fold ** 6 *
-            ease(crownV) *
-            front;
-        }
-        if (trim)
-          light -= onBrim
-            ? 0.08 * Math.exp(-(((brimRatio - v) * 75) ** 2))
-            : 0.1 * Math.exp(-(((v - brimRatio) * 70) ** 2));
-      } else {
+      {
         alpha = output[i + 3] / 255;
         if (!alpha || !sock || !joinedInstep || !stitchLayout) continue;
         const lx = (x - sockX) / sockScale;
@@ -536,13 +494,15 @@ export function renderGarmentPhoto(
         const toeShift = flatSock
           ? flatSockToeShift(footDist, footCross, toeStart, halfFoot)
           : 0;
-        const toeCourse = footDist + toeShift;
         // Past the heel, projection scales along the foot by footScale.
         // Use the same remap for colourwork and for the toe's first row.
-        const projectedShift = toeShift * sock.footScale;
+        const [toeX, toeY] = sock.project(
+          sx + toeShift * footCos,
+          sy + toeShift * footSin,
+        );
         const frame = joinedInstep.frame(
-          lx + projectedShift * footCos,
-          ly + projectedShift * footSin,
+          toeShift ? toeX : lx,
+          toeShift ? toeY : ly,
         );
         const cross = clamp(frame.across / (sockLegWidth / 2), -1, 1);
         const stitchPitch = (2 * sockLegWidth) / stitches;
@@ -586,9 +546,9 @@ export function renderGarmentPhoto(
               (sample(heel.column, heel.course) - 127) * 1.05 -
               5 * heel.turn;
           }
-        } else if (toeCourse >= toeStart) {
+        } else if (chartRound >= toeRound) {
           yarn = toeYarn;
-          const progress = clamp((toeCourse - toeStart) / (toeTip - toeStart));
+          const progress = clamp((course - toeRound) / toe.rounds);
           const round = progress * (toeCounts.length - 1);
           const row = Math.floor(round);
           const live = mix(
@@ -598,9 +558,7 @@ export function renderGarmentPhoto(
           );
           const width = halfFoot * mix(1, 0.22, progress ** 2);
           column *= (live / stitches) * (halfFoot / width);
-          course = footChartRows
-            ? stitchLayout.firstFoot + footChartRows + round
-            : joinedInstep.toeStartRound + round;
+          course = toeRound + round;
           const decreaseTrack = (halfFoot - 13) * (live / stitches) ** 0.56;
           const line = Math.exp(
             -(((Math.abs(footCross) - decreaseTrack) / 2.7) ** 2),
@@ -627,17 +585,7 @@ export function renderGarmentPhoto(
           );
         } else if (address.region === "foot") {
           if (footChartRows) {
-            // Keep the existing ankle join and toe curve; fit the planned courses
-            // evenly between them so heel-side and toe-side artwork both survive.
-            const first = stitchLayout.firstFoot;
-            const extent = Math.max(1, joinedInstep.toeStartRound - first);
-            course = first + ((course - first) * footChartRows) / extent;
-            const row = clamp(
-              loopRound(course, column) - first,
-              0,
-              footChartRows - 1,
-            );
-            yarn = stitch(footChartRows - 1 - row, address.column);
+            yarn = stitch(footChartRows - 1 - footRound, address.column);
           } else if (settings.footColourwork) {
             yarn = stitch(
               wrap(bodyRows - 1 - address.row, bodyRows),

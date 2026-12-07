@@ -4,16 +4,62 @@ import type { YokeTools } from "./use-yoke-tools";
 import { SelectionResizeDialog } from "./selection-resize-dialog";
 const zoomLevels = [1, 5, 10, 15, 25, 50, 75, 100, 150, 200, 300, 400];
 
+export function YokeChartZoom({
+  zoom,
+  minimumZoom,
+  setZoom,
+}: {
+  zoom: number;
+  minimumZoom: number;
+  setZoom: (value: number) => void;
+}) {
+  const levels = [...new Set([...zoomLevels, zoom])].sort((a, b) => a - b);
+  const lower = levels
+    .filter((level) => level >= minimumZoom && level < zoom)
+    .at(-1);
+  const higher = levels.find((level) => level > zoom);
+  return (
+    <div
+      className="zoom-controls yoke-zoom-controls"
+      role="group"
+      aria-label="Chart zoom"
+    >
+      <button
+        type="button"
+        aria-label="Zoom out"
+        title="Zoom out of chart"
+        disabled={lower === undefined}
+        onClick={() => lower !== undefined && setZoom(lower)}
+      >
+        −
+      </button>
+      <select
+        aria-label="Yoke zoom"
+        value={zoom}
+        onChange={(event) => setZoom(Number(event.target.value))}
+      >
+        {levels.map((level) => (
+          <option key={level} value={level} disabled={level < minimumZoom}>
+            {level}%
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        aria-label="Zoom in"
+        title="Zoom in on chart"
+        disabled={higher === undefined}
+        onClick={() => higher !== undefined && setZoom(higher)}
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
 export function YokeDrawingTools({
   tools,
   color,
-  zoom,
-  minimumZoom = 15,
-  setZoom,
-  undo,
-  redo,
-  canUndo,
-  canRedo,
   onErase,
   onFillSelection,
   selectionLabel,
@@ -25,13 +71,6 @@ export function YokeDrawingTools({
 }: {
   tools: YokeTools;
   color: number;
-  zoom: number;
-  minimumZoom?: number;
-  setZoom: (value: number) => void;
-  undo: () => void;
-  redo: () => void;
-  canUndo: boolean;
-  canRedo: boolean;
   onErase?: () => void;
   onFillSelection?: () => void;
   selectionLabel?: string;
@@ -55,13 +94,15 @@ export function YokeDrawingTools({
             [
               ["pencil", "Draw"],
               ["fill", "Fill"],
-              ["row-fill", "Fill row section"],
+              ["row-fill", "Row fill"],
               ["eraser", "Erase"],
             ] as const
           ).map(([value, label]) => (
             <button
               key={value}
               className={tools.tool === value ? "active" : ""}
+              aria-label={value === "row-fill" ? "Fill row section" : undefined}
+              title={value === "row-fill" ? "Fill row section" : undefined}
               onClick={() => {
                 onToolChange(value);
                 if (value === "eraser") onErase?.();
@@ -142,90 +183,12 @@ export function YokeDrawingTools({
           </button>
           <button onClick={tools.clearAll}>Clear</button>
         </div>
-        <span className="toolbar-divider" aria-hidden="true" />
-        <div
-          className="transform-controls"
-          aria-label={selection ? "Transform selection" : "Transform design"}
-        >
-          <button
-            aria-label={
-              selection
-                ? "Mirror selection left to right"
-                : "Mirror design left to right"
-            }
-            onClick={() => tools.transform("horizontal")}
-            title={
-              selection
-                ? "Mirror selection"
-                : tools.allRepeats
-                  ? "Mirror the whole yoke"
-                  : tools.group.length > 1
-                    ? "Mirror each repeat in the group"
-                    : `Mirror repeat ${tools.repeatNumber} only`
-            }
-          >
-            ↔
-          </button>
-        </div>
-        <span className="toolbar-divider" aria-hidden="true" />
-        <div className="undo-controls" aria-label="Edit history">
-          <button aria-label="Undo" disabled={!canUndo} onClick={undo}>
-            ↺
-          </button>
-          <button aria-label="Redo" disabled={!canRedo} onClick={redo}>
-            ↻
-          </button>
-        </div>
-        <div
-          className="zoom-controls yoke-zoom-controls"
-          aria-label="Yoke zoom controls"
-        >
-          <button
-            aria-label="Zoom out"
-            disabled={zoom <= minimumZoom}
-            onClick={() =>
-              setZoom(
-                zoomLevels
-                  .filter((value) => value >= minimumZoom && value < zoom)
-                  .at(-1) ?? minimumZoom,
-              )
-            }
-          >
-            −
-          </button>
-          <select
-            aria-label="Yoke zoom"
-            value={zoom}
-            onChange={(event) => setZoom(Number(event.target.value))}
-          >
-            {[...new Set([...zoomLevels, zoom])]
-              .sort((a, b) => a - b)
-              .map((value) => (
-                <option
-                  key={value}
-                  value={value}
-                  disabled={value < minimumZoom}
-                >
-                  {value}%
-                </option>
-              ))}
-          </select>
-          <button
-            aria-label="Zoom in"
-            disabled={zoom >= zoomLevels.at(-1)!}
-            onClick={() =>
-              setZoom(
-                zoomLevels.find((value) => value > zoom) ?? zoomLevels.at(-1)!,
-              )
-            }
-          >
-            +
-          </button>
-        </div>
       </div>
 
       <div
-        className="yoke-selection-tools"
+        className="selection-toolbar yoke-selection-tools"
+        role="group"
+        aria-label="Selection actions"
         style={{
           display:
             tools.tool === "select" || selection || tools.clipboard
@@ -233,7 +196,11 @@ export function YokeDrawingTools({
               : "none",
         }}
       >
+        <span className="selection-toolbar-label" aria-hidden="true">
+          Selection
+        </span>
         <button
+          className="selection-fill-button"
           disabled={!selection}
           onClick={() =>
             onFillSelection

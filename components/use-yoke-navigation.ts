@@ -21,6 +21,7 @@ export function useYokeNavigation(
     sideways: boolean;
     view: string;
     fitRequest: number;
+    autoFit?: boolean;
     zoom: number;
     onZoom?: (zoom: number) => void;
   },
@@ -34,6 +35,7 @@ export function useYokeNavigation(
     sideways,
     view,
     fitRequest,
+    autoFit,
   } = options;
   const space = useRef(false),
     over = useRef(false);
@@ -79,6 +81,9 @@ export function useYokeNavigation(
     );
     parent.scrollTo({ left: 0, top: 0 });
   });
+  useEffect(() => {
+    if (autoFit) fit();
+  }, [autoFit]);
   useEffect(() => {
     if (fitRequest) fit();
   }, [fitRequest]);

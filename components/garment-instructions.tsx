@@ -2,8 +2,10 @@
 
 import { useId, useState } from "react";
 import { hasStructuralStitches, type ChartDocument } from "@/lib/chart";
+import { hatWrittenCrown } from "@/lib/hat-crown-chart";
 import {
   garmentChartLayout,
+  hatCrownColours,
   hatInstructions,
   resolveSockYarn,
   sockInstructions,
@@ -20,21 +22,22 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
   const yarns = new Map(
     chart.palette.map((yarn, i) => [yarn.id, { ...yarn, number: i + 1 }]),
   );
-  const yarnNumber = (id?: string) => yarns.get(id ?? "")?.number ?? 1;
-  const brim = yarnNumber(settings.brimYarn);
+  const yarnLabel = (number = 1) => (number === 1 ? "MC" : `CC${number - 1}`);
   const sockColour = (value?: string) => {
     const { hex, number } = resolveSockYarn(chart, value);
     return number === undefined
       ? hex.toUpperCase()
       : number === 1
         ? undefined
-        : `yarn ${number}`;
+        : yarnLabel(number);
   };
   const cuff = sockColour(settings.cuffYarn);
   const heel = sockColour(settings.heelYarn);
   const toe = sockColour(settings.toeYarn);
+  const crownColours = hatCrownColours(chart);
+  const isHat = settings.kind === "hat";
   const plan =
-    layout.valid && !hasStructuralStitches(chart)
+    open && layout.valid && !hasStructuralStitches(chart)
       ? settings.kind === "hat"
         ? hatInstructions({
             stitches,
@@ -45,6 +48,10 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
             brim: settings.brim,
             brimRib: settings.brimRib,
             crownStyle: settings.crownStyle,
+            spiralPlainRounds: settings.spiralPlainRounds,
+            crownDecreaseRounds: settings.crownDecreaseRounds,
+            crownStartOffset: settings.crownStartOffset,
+            crownColourwork: Boolean(crownColours),
           })
         : sockInstructions({
             stitches,
@@ -53,6 +60,7 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
             cuffRounds: settings.trimRounds,
             legRounds: bodyRows,
             footLength: settings.footLength,
+            toeRounds: settings.toeRounds,
             chartRows: bodyRows,
             heel: settings.heel,
             footColourwork: settings.footColourwork,
@@ -63,6 +71,23 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
             toeColour: toe,
           })
       : undefined;
+  const crownRounds =
+    isHat && plan && !plan.error
+      ? hatWrittenCrown(
+          stitches,
+          { ...settings, crownColours },
+          chart.palette[0].id,
+        )
+      : [];
+  const solidParts = isHat
+    ? settings.brim === "solid"
+      ? [{ part: "Brim", value: settings.brimYarn }]
+      : []
+    : [
+        { part: "Cuff", value: settings.cuffYarn },
+        { part: "Heel", value: settings.heelYarn },
+        { part: "Toe", value: settings.toeYarn },
+      ];
   return (
     <>
       <button className="secondary-button" onClick={() => setOpen(true)}>
@@ -79,8 +104,8 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
               if (e.key === "Escape") setOpen(false);
             }}
           >
-            <div className="import-dialog-heading">
-              <h1 id={id}>{chart.name}</h1>
+            <div className="import-dialog-heading no-print">
+              <h1 id={id}>Instructions</h1>
               <button
                 className="close-dialog no-print"
                 aria-label="Close instructions"
@@ -91,47 +116,73 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
             </div>
             {plan && !plan.error ? (
               <article className="instruction-sheet">
-                <p>
-                  One size · {layout.finished.toFixed(1)} cm finished
-                  circumference · {stitchGauge.toFixed(1)} stitches and{" "}
-                  {rowGauge.toFixed(1)} rounds per 10 cm.
-                </p>
-                <p>
-                  Materials: Yarn as charted, needles to match gauge, markers,
-                  tapestry needle, and waste yarn if the construction requires
-                  it. Swatch in the round before casting on.
-                </p>
-                {settings.kind === "sock" && (
-                  <p>
-                    Swatch the stranded pattern, not just plain stockinette.
-                    Spread stitches out on the needle when carrying the other
-                    yarn.
+                <header className="instruction-title-block">
+                  <p className="eyebrow">
+                    {isHat ? "Colourwork hat" : "Colourwork socks"}
                   </p>
-                )}
-                <p>
-                  Read each chart bottom to top, right to left. Numbers identify
-                  the yarns even if printed in greyscale. k = knit, p = purl,
-                  k2tog = knit two together, p2tog = purl two together, ssk =
-                  slip two stitches knitwise one at a time, then knit together
-                  through the back loops.
-                </p>
-                <p>
-                  {Array.from(
-                    yarns.values(),
-                    (yarn) =>
-                      `${yarn.number}: ${yarn.name ?? yarn.hex}${yarn.number === 1 ? " (main)" : ""}`,
-                  ).join(" · ")}
-                  {settings.kind === "hat" && settings.brim !== "none"
-                    ? ` · Brim yarn: ${brim}`
-                    : ""}
-                  {settings.kind === "sock" && cuff
-                    ? ` · Cuff yarn: ${cuff}`
-                    : ""}
-                  {settings.kind === "sock" && heel
-                    ? ` · Heel yarn: ${heel}`
-                    : ""}
-                  {settings.kind === "sock" && toe ? ` · Toe yarn: ${toe}` : ""}
-                </p>
+                  <h1>
+                    {chart.name || (isHat ? "Untitled hat" : "Untitled socks")}
+                  </h1>
+                  <p>
+                    {stitches} stitches around · {layout.finished.toFixed(1)} cm
+                    finished circumference
+                    {isHat
+                      ? ""
+                      : ` · ${settings.footLength} cm finished foot length, including toe`}
+                  </p>
+                  <p>
+                    Gauge: {stitchGauge} stitches and {rowGauge} rounds per 10
+                    cm.
+                  </p>
+                </header>
+                <section className="instruction-section">
+                  <h2>Colour key</h2>
+                  <div className="instruction-colours">
+                    {Array.from(yarns.values(), (yarn) => (
+                      <div key={yarn.id}>
+                        <span
+                          className="instruction-swatch"
+                          style={{ background: yarn.hex }}
+                        />
+                        <strong>{yarnLabel(yarn.number)}</strong>
+                        <span>{yarn.name}</span>
+                        <code>{yarn.hex.toUpperCase()}</code>
+                      </div>
+                    ))}
+                    {solidParts.map(({ part, value }) => {
+                      const { number, hex } = resolveSockYarn(chart, value);
+                      return (
+                        <div key={part}>
+                          <span
+                            className="instruction-swatch"
+                            style={{ background: hex }}
+                          />
+                          <strong>{part}</strong>
+                          {number ? (
+                            <span>{yarnLabel(number)}</span>
+                          ) : (
+                            <code>{hex.toUpperCase()}</code>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+                <section className="instruction-section">
+                  <h2>How to work the {isHat ? "hat" : "socks"}</h2>
+                  <p>
+                    Work from the {isHat ? "brim up" : "cuff down"}. Read each
+                    chart from bottom to top and right to left. MC is the main
+                    colour; CC marks a contrast colour. Swatch in the round
+                    using the colourwork.
+                  </p>
+                  <p>
+                    k = knit, p = purl
+                    {isHat
+                      ? "."
+                      : ". K2tog and p2tog mean knit or purl two together. For ssk, slip two stitches knitwise one at a time, then knit them together through the back loops."}
+                  </p>
+                </section>
                 {plan.sections.map(({ title, text, chart: layer }) => {
                   const rows =
                     layer === "brim"
@@ -148,13 +199,68 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
                       className="instruction-section garment-pattern-section"
                       key={title}
                     >
-                      <h2>{title}</h2>
-                      <p>
-                        {text.replace(
-                          /^Work 0 plain rounds, then work/,
-                          "Work",
-                        )}
-                      </p>
+                      <h2>{title === "Crown" ? "Shape the crown" : title}</h2>
+                      {text
+                        .replace(/^Work 0 plain rounds, then work/, "Work")
+                        .split("\n")
+                        .map((paragraph) => (
+                          <p key={paragraph}>{paragraph}</p>
+                        ))}
+                      {title === "Crown" && (
+                        <>
+                          <p>
+                            Work a sequence in brackets the stated number of
+                            times. Stitch totals are for the whole round.
+                          </p>
+                          <ol
+                            className="written-row-list"
+                            aria-label="Written crown rounds"
+                          >
+                            {crownRounds.map(
+                              ({
+                                number,
+                                before,
+                                after,
+                                usesContrast,
+                                repeat,
+                                runs,
+                              }) => {
+                                const sequence = runs
+                                  .map(({ action, yarn, count }) => {
+                                    const stitch =
+                                      action === "knit"
+                                        ? `k${count}`
+                                        : `${action === "cdd" ? "CDD" : action}${count > 1 ? ` × ${count}` : ""}`;
+                                    return usesContrast
+                                      ? `${stitch} (${yarnLabel(yarns.get(yarn)?.number)})`
+                                      : stitch;
+                                  })
+                                  .join(", ");
+                                return (
+                                  <li key={number}>
+                                    <strong>
+                                      Round {number} ·{" "}
+                                      {before === after
+                                        ? "No decreases"
+                                        : "Decrease"}
+                                    </strong>
+                                    <div>
+                                      {!usesContrast && before === after
+                                        ? "Knit all stitches."
+                                        : repeat > 1
+                                          ? `[${sequence}] × ${repeat}`
+                                          : `${sequence}.`}
+                                    </div>
+                                    <small className="written-row-math">
+                                      {before} sts in → {after} sts out
+                                    </small>
+                                  </li>
+                                );
+                              },
+                            )}
+                          </ol>
+                        </>
+                      )}
                       {panels > 1 && (
                         <p>
                           Follow the panels in order for each round before
@@ -185,7 +291,7 @@ export function GarmentInstructions({ chart }: { chart: ChartDocument }) {
                                           key={col}
                                           style={{ backgroundColor: yarn?.hex }}
                                         >
-                                          <span>{yarn?.number}</span>
+                                          <span>{yarnLabel(yarn?.number)}</span>
                                         </td>
                                       );
                                     })}
