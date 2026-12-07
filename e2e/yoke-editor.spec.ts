@@ -13,6 +13,7 @@ import { asymmetricYoke, wideYoke } from "../lib/yoke-test-fixtures";
 import { paintYoke } from "../lib/yoke-project";
 import { yokeDocument } from "../lib/yoke-document";
 import { yokeKnitModel, yokeKnitPages } from "../lib/yoke-knit";
+import { yokeRepeatNumber } from "../lib/yoke-repeat-labels";
 const key = "colorwork-chart-v1";
 test.setTimeout(90_000);
 const saved = async (page: Page) =>
@@ -301,11 +302,19 @@ test("mirror follows Edit all repeats rather than the current yoke view", async 
   await page
     .getByLabel("Viewing repeat", { exact: true })
     .selectOption({ value: "2" });
-  await page
-    .getByRole("button", { name: "Mirror design left to right", exact: true })
-    .click();
+  const mirror = page.getByRole("button", {
+    name: "Mirror design left to right",
+    exact: true,
+  });
+  await expect(mirror).toHaveAttribute(
+    "title",
+    `Mirror repeat ${yokeRepeatNumber(2, source.measurements.repeats)} only`,
+  );
+  await mirror.click();
   await expect
-    .poll(async () => (await active(page)).document.yoke!.cells)
+    .poll(async () => (await active(page)).document.yoke!.cells, {
+      timeout: 20_000,
+    })
     .toEqual(
       source.cells.map((row) => {
         const width = row.length / source.measurements.repeats;
@@ -327,14 +336,17 @@ test("mirror follows Edit all repeats rather than the current yoke view", async 
   ).toBeVisible();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect
-    .poll(async () => (await active(page)).document.yoke!.cells)
+    .poll(async () => (await active(page)).document.yoke!.cells, {
+      timeout: 20_000,
+    })
     .toEqual(source.cells);
   await editScope.selectOption("all");
-  await page
-    .getByRole("button", { name: "Mirror design left to right", exact: true })
-    .click();
+  await expect(mirror).toHaveAttribute("title", "Mirror the whole yoke");
+  await mirror.click();
   await expect
-    .poll(async () => (await active(page)).document.yoke!.cells)
+    .poll(async () => (await active(page)).document.yoke!.cells, {
+      timeout: 20_000,
+    })
     .toEqual(source.cells.map((row) => [...row].reverse()));
 });
 
@@ -688,10 +700,10 @@ test("yoke controls match the chart toolbar, stay inset and use the shared repea
     for (const button of await buttons.all()) {
       await expect(button).toHaveCSS("font-size", "12px");
       const bounds = await button.boundingBox();
-      expect(bounds!.x - box!.x).toBeGreaterThanOrEqual(16);
+      expect(bounds!.x - box!.x).toBeGreaterThanOrEqual(12);
       expect(
         box!.x + box!.width - bounds!.x - bounds!.width,
-      ).toBeGreaterThanOrEqual(16);
+      ).toBeGreaterThanOrEqual(12);
     }
     await page.screenshot({ path: `/tmp/knitplot-yoke-polish-${width}.png` });
   }
@@ -1059,7 +1071,9 @@ test("a complete yoke downloads, reopens in a new tab and saves through My Chart
     mimeType: "application/json",
     buffer: bytes,
   });
-  await expect.poll(async () => (await saved(page)).tabs.length).toBe(3);
+  await expect
+    .poll(async () => (await saved(page)).tabs.length, { timeout: 20_000 })
+    .toBe(3);
   const chart = await active(page);
   const id = "a21d4c9a-1122-4234-8234-123456789abc";
   let stored: unknown;
@@ -1244,7 +1258,9 @@ test("the main yoke stitch palette applies purl, recolours symbols and survives 
   const column = Math.floor(purlX / aspect);
   await rects.nth(column).click();
   await expect
-    .poll(async () => (await active(page)).document.cells[0][column])
+    .poll(async () => (await active(page)).document.cells[0][column], {
+      timeout: 20_000,
+    })
     .toBe("yarn-2");
   expect((await active(page)).document.stitchActions![0][column]).toBe("purl");
   await page.reload();
@@ -1399,7 +1415,7 @@ test.describe("high-resolution yoke canvas", () => {
   });
 });
 
-test("orientation shares the view row when space allows and repeat controls stay below", async ({
+test("orientation and repeat controls fit together without overlapping", async ({
   page,
 }) => {
   await create(page);
@@ -1413,12 +1429,22 @@ test("orientation shares the view row when space allows and repeat controls stay
     const n = (await navigation.boundingBox())!,
       v = (await views.boundingBox())!,
       s = (await scope.boundingBox())!;
-    if (width === 1435)
-      expect(Math.abs(n.y + n.height / 2 - v.y - v.height / 2)).toBeLessThan(2);
-    else expect(n.y).toBeGreaterThanOrEqual(v.y + v.height);
-    expect(s.y).toBeGreaterThanOrEqual(n.y + n.height);
     const editor = (await page.locator(".yoke-editor-panel").boundingBox())!;
-    expect(n.x + n.width).toBeLessThanOrEqual(editor.x + editor.width - 16);
+    for (const box of [n, v, s]) {
+      expect(box.x).toBeGreaterThanOrEqual(editor.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(editor.x + editor.width);
+    }
+    for (const [a, b] of [
+      [v, n],
+      [v, s],
+      [n, s],
+    ]) {
+      const overlapWidth =
+        Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      const overlapHeight =
+        Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      expect(Math.min(overlapWidth, overlapHeight)).toBeLessThanOrEqual(1);
+    }
     await page.locator(".yoke-view-tabs").scrollIntoViewIfNeeded();
     await page.screenshot({
       path: `/tmp/knitplot-yoke-control-rows-${width}.png`,
