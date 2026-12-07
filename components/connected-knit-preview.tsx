@@ -23,6 +23,8 @@ type Props = {
   repeatStyle?: "normal" | "mirrored";
   canvasRef?: RefObject<HTMLCanvasElement | null>;
   showDiagnostics?: boolean;
+  thumbnail?: boolean;
+  ariaLabel?: string;
   /** Diagnostic sample scale; editor uses its normal automatic size. */
   stitchSize?: number;
   yokeView?: YokePreviewView;
@@ -67,6 +69,8 @@ export function ConnectedKnitPreview({
   repeatStyle,
   canvasRef,
   showDiagnostics = true,
+  thumbnail = false,
+  ariaLabel,
   stitchSize,
   yokeView,
   yokeRepeat,
@@ -95,9 +99,11 @@ export function ConnectedKnitPreview({
       if (!target) return;
       target.width = canvas.width;
       target.height = canvas.height;
-      target.style.width = `${Math.min(width, 1400)}px`;
-      target.style.height = "auto";
-      target.style.aspectRatio = `${width}/${height}`;
+      if (!thumbnail) {
+        target.style.width = `${Math.min(width, 1400)}px`;
+        target.style.height = "auto";
+        target.style.aspectRatio = `${width}/${height}`;
+      }
       const context = target.getContext("2d");
       if (!context) throw new Error("Canvas is unavailable.");
       // Rotate the actual output pixels so the PNG also has the neckline up.
@@ -389,9 +395,10 @@ export function ConnectedKnitPreview({
     yokeView,
     yokeRepeat,
     buildRelief,
+    thumbnail,
   ]);
   return (
-    <div>
+    <div className={thumbnail ? "tutorial-swatch" : undefined}>
       <div
         className="preview-stage"
         style={{
@@ -406,19 +413,25 @@ export function ConnectedKnitPreview({
           className="preview-canvas"
           role="img"
           aria-label={
-            showDiagnostics
+            ariaLabel ??
+            (showDiagnostics
               ? "Connected photographic garment preview"
-              : "Photographic knitted fabric preview"
+              : "Photographic knitted fabric preview")
           }
-          style={{
-            display: "inline-block",
-            maxWidth: "100%",
-            height: "auto",
-            verticalAlign: "top",
-          }}
+          style={
+            thumbnail
+              ? undefined
+              : {
+                  display: "inline-block",
+                  maxWidth: "100%",
+                  height: "auto",
+                  verticalAlign: "top",
+                }
+          }
         />
       </div>
-      {status && (showDiagnostics || failed || status === "Rendering…") ? (
+      {status &&
+      (showDiagnostics || failed || (!thumbnail && status === "Rendering…")) ? (
         <p role={failed ? "alert" : "status"} style={{ fontSize: 13 }}>
           {status}
         </p>

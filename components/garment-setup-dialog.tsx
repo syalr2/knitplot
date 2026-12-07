@@ -385,7 +385,10 @@ export function GarmentSetupDialog({
             else setTabsFull(true);
           }}
         >
-          <label className="knit-wake-toggle garment-measurement-toggle">
+          <label
+            className="knit-wake-toggle garment-measurement-toggle"
+            data-tour="garment-plan-input"
+          >
             <span>Use measurements</span>
             <input
               type="checkbox"
@@ -539,7 +542,7 @@ export function GarmentSetupDialog({
                   setDraft={setCrownDraft}
                   stitches={size?.valid ? size.stitches : undefined}
                 />
-                <label>
+                <label data-tour="hat-brim">
                   Brim
                   <select
                     value={brim}
@@ -622,7 +625,7 @@ export function GarmentSetupDialog({
                     max={toe?.max ?? MAX_CHART_ROWS}
                   />
                 )}
-                <label>
+                <label data-tour="sock-heel-style">
                   Heel
                   <select
                     value={heel}

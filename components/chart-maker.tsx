@@ -1968,6 +1968,7 @@ export function ChartMaker({
               ref={newChartButtonRef}
               type="button"
               className="new-chart-tab new-chart-trigger"
+              data-tour="new-chart"
               aria-label="+ New chart"
               aria-expanded={newChartOpen}
               aria-controls={newChartOpen ? "new-chart-options" : undefined}

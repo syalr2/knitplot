@@ -695,6 +695,7 @@ button:disabled {
   z-index: 45;
 }
 .tutorial-welcome {
+  --tutorial-art-height: 134px;
   background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.65);
   border-radius: 18px;
@@ -767,32 +768,62 @@ button:disabled {
 .tutorial-examples {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .tutorial-example-card {
   background: #f4f1e9;
   border: 1px solid var(--line);
   border-radius: 12px;
   display: grid;
-  grid-template-rows: 160px 1fr;
+  grid-template-rows: var(--tutorial-art-height) 1fr;
   overflow: hidden;
 }
-.tutorial-example-card canvas {
-  background: #f5f1e8;
-  display: block;
-  height: 160px;
-  image-rendering: pixelated;
-  object-fit: contain;
+.tutorial-example-art {
+  background: #fff;
+  height: var(--tutorial-art-height);
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+.tutorial-example-art .tutorial-swatch,
+.tutorial-example-art .preview-stage,
+.tutorial-example-art canvas {
+  height: 100%;
   width: 100%;
 }
-.tutorial-example-card .tutorial-yoke-preview {
-  image-rendering: auto;
+.tutorial-example-art canvas {
+  display: block;
+  object-fit: contain;
+  padding: 6px;
 }
-.tutorial-example-card > div {
+.tutorial-example-art .tutorial-swatch .preview-stage {
+  min-height: 0;
+  padding: 0;
+}
+.tutorial-example-art .tutorial-swatch canvas {
+  border-radius: 0;
+  box-shadow: none;
+}
+.tutorial-garment-art--sock {
+  transform: scale(1.16);
+}
+.tutorial-garment-art--hat {
+  transform: translateY(8%) scale(1.5);
+}
+.tutorial-example-art p {
+  background: #fff;
+  bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  left: 6px;
+  margin: 0;
+  position: absolute;
+}
+.tutorial-example-caption {
   align-content: start;
   border-top: 1px solid var(--line);
   display: grid;
-  padding: 14px;
+  padding: 10px 12px 12px;
 }
 .tutorial-example-card span {
   color: var(--accent);
@@ -807,46 +838,51 @@ button:disabled {
   font-weight: 400;
   margin: 4px 0 5px;
 }
-.tutorial-example-card p {
-  color: var(--muted);
+.tutorial-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+.tutorial-example-card .tutorial-open-example,
+.tutorial-card-link {
   font-size: 11px;
-  line-height: 1.45;
-  margin: 0 0 12px;
+  min-height: 28px;
+  padding: 3px 8px;
 }
-.tutorial-example-card button {
-  align-self: end;
-  justify-self: start;
-  margin-top: auto;
-}
-.tutorial-example-card .tutorial-yoke-shortcut {
+.tutorial-card-link {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
   color: var(--accent-deep);
-  font-size: 12px;
   font-weight: 600;
-  margin-top: 7px;
-  min-height: 28px;
-  padding: 3px 6px;
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.tutorial-example-card .tutorial-yoke-shortcut:hover:not(:disabled) {
+.tutorial-card-link:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: transparent;
   box-shadow: none;
   transform: none;
 }
-.tutorial-example-card .tutorial-yoke-shortcut:focus-visible {
+.tutorial-card-link:focus-visible {
   outline: 2px solid var(--accent-deep);
   outline-offset: 2px;
+}
+.tutorial-welcome-footer {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  padding-top: 6px;
 }
 .tutorial-limit-note {
   color: #943f32;
   font-size: 11px;
-  grid-column: 1 / -1;
-  margin: -12px 0 0;
-  text-align: right;
+  margin: 0 auto 0 0;
 }
 .tour-layer {
   inset: 0;
@@ -883,6 +919,57 @@ button:disabled {
 .yoke-tour-editor > h2 {
   font-size: 16px;
   margin: 0 0 12px;
+}
+.garment-tour-workspace {
+  align-items: start;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(175px, 0.65fr) minmax(220px, 1fr) minmax(
+      235px,
+      1fr
+    );
+  margin-inline: auto;
+  max-width: 1120px;
+}
+.garment-tour-settings,
+.garment-tour-chart,
+.garment-tour-preview {
+  min-width: 0;
+}
+.garment-tour-grids {
+  --readonly-chart-fit-height: 340px;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px;
+}
+.garment-tour-grids > div {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.garment-tour-grids h3,
+.garment-tour-preview > h3 {
+  font-size: 13px;
+  margin: 8px;
+}
+.garment-tour-chart-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+}
+.garment-tour-preview .garment-preview-stage {
+  min-height: 0;
+}
+@media (max-width: 800px) {
+  .garment-tour-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 190px;
+  }
+  .garment-tour-chart {
+    grid-row: 1;
+  }
 }
 .tour-dim {
   background: rgba(31, 36, 33, 0.62);
@@ -4660,9 +4747,6 @@ select:focus {
 .share-preview-dialog::backdrop {
   background: rgb(30 29 23 / 45%);
 }
-.tutorial-shortcuts-link {
-  margin-top: 10px;
-}
 .chart-shortcut-group {
   margin-top: 16px;
 }
@@ -6271,6 +6355,7 @@ select:focus {
     padding: 12px;
   }
   .tutorial-welcome {
+    --tutorial-art-height: 112px;
     gap: 20px;
     grid-template-columns: 1fr;
     max-height: none;
@@ -6278,21 +6363,6 @@ select:focus {
   }
   .tutorial-welcome-copy {
     padding-right: 28px;
-  }
-  .tutorial-examples {
-    grid-template-columns: 1fr;
-  }
-  .tutorial-example-card {
-    grid-template-columns: 42% 1fr;
-    grid-template-rows: minmax(150px, auto);
-  }
-  .tutorial-example-card canvas {
-    height: 100%;
-    min-height: 150px;
-  }
-  .tutorial-example-card > div {
-    border-left: 1px solid var(--line);
-    border-top: 0;
   }
   .tour-card {
     width: auto;
@@ -6339,17 +6409,6 @@ select:focus {
   }
   .repeat-controls > span {
     flex-basis: 100%;
-  }
-  .tutorial-example-card {
-    grid-template-columns: 1fr;
-    grid-template-rows: 145px auto;
-  }
-  .tutorial-example-card canvas {
-    min-height: 145px;
-  }
-  .tutorial-example-card > div {
-    border-left: 0;
-    border-top: 1px solid var(--line);
   }
 }
 

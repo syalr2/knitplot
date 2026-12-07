@@ -7,6 +7,211 @@ import { newChartTab, STORAGE_KEY, workspaceSave } from "../lib/workspace";
 import { yokeDocument } from "../lib/yoke-document";
 import { makeYokeFixture } from "../lib/yoke-test-fixtures";
 
+test("the example gallery offers an editable example and a focused tour for each chart type", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const help = page.getByRole("button", { name: "Help and examples" });
+  const gallery = page.getByRole("dialog", {
+    name: "Plot something wonderful.",
+  });
+  const card = (title: string) =>
+    gallery.getByRole("article").filter({
+      has: page.getByRole("heading", { name: title, exact: true }),
+    });
+  await expect(gallery.getByRole("article")).toHaveCount(4);
+  await expect(gallery.getByRole("article").getByRole("heading")).toHaveText([
+    "Dutch Bunny",
+    "Star Sweater",
+    "Strawberry Latte Hat",
+    "Love-Me-Not Socks",
+  ]);
+  await expect(gallery.getByText("Simple Repeat", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(gallery.locator(".tutorial-welcome-actions button")).toHaveText([
+    "Show me around",
+    "I’ll explore myself",
+  ]);
+  for (const [title, tutorial] of [
+    ["Dutch Bunny", "Chart tutorial"],
+    ["Star Sweater", "Yoke tutorial"],
+    ["Love-Me-Not Socks", "Sock tutorial"],
+    ["Strawberry Latte Hat", "Hat tutorial"],
+  ]) {
+    await expect(
+      card(title).getByRole("img", { name: `Knitted preview of ${title}` }),
+    ).toHaveAttribute("data-preview-state", "ready", { timeout: 15_000 });
+    await expect(
+      card(title).getByRole("button", { name: tutorial, exact: true }),
+    ).toBeVisible();
+    await expect(
+      card(title).getByRole("button", { name: "Open example", exact: true }),
+    ).toBeEnabled();
+  }
+  await gallery.screenshot({
+    path: testInfo.outputPath("gallery-desktop.png"),
+  });
+  const bunny = card("Dutch Bunny").getByRole("img");
+  const slot = card("Dutch Bunny").locator(".tutorial-example-art");
+  const bunnyBox = (await bunny.boundingBox())!;
+  const slotBox = (await slot.boundingBox())!;
+  expect(Math.abs(bunnyBox.y - slotBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bunnyBox.height - slotBox.height)).toBeLessThanOrEqual(1);
+  await card("Dutch Bunny")
+    .getByRole("button", { name: "Chart tutorial" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Tutorial step 1 of 9" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Skip tour", exact: true }).click();
+
+  for (const [title, plan, preview] of [
+    ["Love-Me-Not Socks", "Edit sock plan", "Knitted sock preview"],
+    ["Strawberry Latte Hat", "Edit hat plan", "Rotatable knitted hat preview"],
+  ]) {
+    await help.click();
+    await expect(card(title).getByRole("img")).toHaveAttribute(
+      "data-preview-state",
+      "ready",
+    );
+    await card(title).getByRole("button", { name: "Open example" }).click();
+    await expect(
+      page.getByRole("tab", { name: title, selected: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: plan, exact: true }),
+    ).toBeVisible();
+    const knitted = page.getByRole("img", { name: preview, exact: true });
+    await expect(knitted).toHaveAttribute("data-preview-state", "ready");
+    if (title === "Strawberry Latte Hat") {
+      await knitted.screenshot({
+        path: testInfo.outputPath("strawberry-latte-hat.png"),
+      });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 750 });
+  await help.click();
+  await expect(gallery.locator('canvas[data-preview-state="ready"]')).toHaveCount(4);
+  expect(
+    await gallery.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await gallery.screenshot({ path: testInfo.outputPath("gallery-mobile.png") });
+  await gallery.getByRole("button", { name: "Keyboard shortcuts" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Keyboard shortcuts" }),
+  ).toBeVisible();
+});
+
+test("the Sock and Hat Studio tours walk through samples without changing the workspace", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto("/");
+  const help = page.getByRole("button", { name: "Help and examples" });
+  const welcome = page.getByRole("dialog", {
+    name: "Plot something wonderful.",
+  });
+  const card = page.getByRole("dialog", { name: /^Tutorial step/ });
+  const next = card.getByRole("button", { name: "Next", exact: true });
+  const scene = page.locator("[data-garment-tour-scene]");
+  const tabs = page
+    .getByRole("tablist", { name: "Open charts" })
+    .getByRole("tab");
+  await expect(tabs).toHaveCount(1);
+  const originalTab = await tabs.first().textContent();
+
+  await welcome
+    .getByRole("article")
+    .filter({ has: page.getByRole("heading", { name: "Love-Me-Not Socks" }) })
+    .getByRole("button", { name: "Sock tutorial", exact: true })
+    .click();
+  await expect(
+    card.getByRole("heading", { name: "Open Sock Studio" }),
+  ).toBeVisible();
+  await next.click();
+  await expect(scene).toHaveAttribute(
+    "data-garment-tour-scene",
+    "garment-plan",
+  );
+  await expect(scene.locator('[data-tour="garment-plan-input"]')).toBeVisible();
+  await next.click();
+  await expect(
+    card.getByRole("heading", { name: "Plan the heel, foot and toe" }),
+  ).toBeVisible();
+  await expect(scene.locator('[data-tour="sock-heel-style"]')).toBeVisible();
+  await next.click();
+  await expect(
+    scene.locator("h3").filter({ hasText: /^Leg chart$/ }),
+  ).toBeVisible();
+  await expect(
+    scene.locator("h3").filter({ hasText: /^Foot chart$/ }),
+  ).toBeVisible();
+  await next.click();
+  await expect(
+    card.getByRole("heading", {
+      name: "Choose colours for the cuff, heel and toe",
+    }),
+  ).toBeVisible();
+  await next.click();
+  await expect(
+    card.getByRole("heading", { name: "See how your sock knits up" }),
+  ).toBeVisible();
+  await expect(scene.locator("canvas.garment-photo")).toHaveAttribute(
+    "data-preview-state",
+    "ready",
+  );
+  await card
+    .getByRole("button", { name: "Start creating", exact: true })
+    .click();
+  await expect(scene).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 750 });
+  await help.click();
+  await welcome
+    .getByRole("article")
+    .filter({ has: page.getByRole("heading", { name: "Strawberry Latte Hat" }) })
+    .getByRole("button", { name: "Hat tutorial", exact: true })
+    .click();
+  await expect(
+    card.getByRole("heading", { name: "Open Hat Studio" }),
+  ).toBeVisible();
+  await next.click();
+  await next.click();
+  await expect(scene.locator('[data-tour="hat-crown-style"]')).toBeVisible();
+  await next.click();
+  await expect(scene.locator('[data-tour="hat-brim"]')).toBeVisible();
+  await next.click();
+  await expect(
+    scene.getByText("Brim, body and crown", { exact: true }),
+  ).toBeVisible();
+  await next.click();
+  await expect(
+    card.getByRole("heading", { name: "Move a crown decrease round" }),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(
+    card.getByRole("heading", { name: "Draw from brim to crown" }),
+  ).toBeVisible();
+  await next.click();
+  await next.click();
+  await expect(
+    card.getByRole("heading", { name: "Choose a brim colour" }),
+  ).toBeVisible();
+  await next.click();
+  await expect(
+    card.getByRole("heading", { name: "See the hat from all sides" }),
+  ).toBeVisible();
+  await expect(scene.locator("canvas.hat-photo")).toHaveAttribute(
+    "data-preview-state",
+    "ready",
+  );
+  await card.getByRole("button", { name: "Skip tour", exact: true }).click();
+  await expect(scene).toHaveCount(0);
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toHaveText(originalTab ?? "");
+});
+
 test("Knit Mode starts a coloured crown at the shifted marker", async ({
   page,
 }) => {

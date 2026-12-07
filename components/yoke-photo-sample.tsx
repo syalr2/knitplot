@@ -7,9 +7,13 @@ import { renderSweaterPhoto } from "@/lib/yoke-photo-preview";
 export function YokePhotoSample({
   document,
   canvasRef,
+  ariaLabel,
+  thumbnail,
 }: {
   document: ChartDocument;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
+  ariaLabel?: string;
+  thumbnail?: boolean;
 }) {
   const internalRef = useRef<HTMLCanvasElement>(null);
   const canvas = canvasRef ?? internalRef;
@@ -77,16 +81,21 @@ export function YokePhotoSample({
         ref={canvas}
         role="img"
         aria-label={
-          canvasRef
+          ariaLabel ??
+          (canvasRef
             ? "Photographic knitted fabric preview"
-            : "Front sweater photo mockup"
+            : "Front sweater photo mockup")
         }
-        style={{
-          display: "block",
-          width: "100%",
-          height: "auto",
-          aspectRatio: "3 / 2",
-        }}
+        style={
+          thumbnail
+            ? undefined
+            : {
+                display: "block",
+                width: "100%",
+                height: "auto",
+                aspectRatio: "3 / 2",
+              }
+        }
       />
     </>
   );

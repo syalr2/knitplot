@@ -1359,7 +1359,7 @@ test("first visit and Help offer the yoke tour and an editable example", async (
   });
   const example = welcome
     .getByRole("article")
-    .filter({ hasText: "Tidal Fish Yoke" });
+    .filter({ hasText: "Star Sweater" });
   await expect(example.getByRole("img")).toBeVisible();
   await welcome.getByRole("button", { name: "Show me around" }).click();
   const yokeStep = page.getByRole("heading", {
@@ -1423,7 +1423,7 @@ test("first visit and Help offer the yoke tour and an editable example", async (
   await page.getByRole("button", { name: "Help and examples" }).click();
   await example.getByRole("button", { name: "Open example" }).click();
   await expect(page.getByRole("textbox", { name: "Chart name" })).toHaveValue(
-    "Tidal Fish Yoke",
+    "Star Sweater",
   );
   await expect(
     page.getByRole("button", { name: "Whole yoke", exact: true }),
@@ -1443,7 +1443,7 @@ test("placing a yoke increase previews placeholders and can be undone", async ({
   await page.getByRole("button", { name: "Help and examples" }).click();
   await page
     .getByRole("article")
-    .filter({ hasText: "Tidal Fish Yoke" })
+    .filter({ hasText: "Star Sweater" })
     .getByRole("button", { name: "Open example" })
     .click();
   await page
@@ -1451,16 +1451,18 @@ test("placing a yoke increase previews placeholders and can be undone", async ({
     .click();
   await page.getByLabel("Edit scope").selectOption("one");
   const chart = page.locator(".yoke-standard-chart .chart-svg");
-  const from = chart
-    .locator("g")
-    .first()
-    .locator("rect")
-    .nth(16 * 41 + 5);
-  const to = chart
-    .locator("g")
-    .first()
-    .locator("rect")
-    .nth(15 * 41 + 5);
+  const increase = chart.locator('text[y^="49."]').filter({ hasText: "M1L" }).first();
+  const x = await increase.getAttribute("x");
+  const cells = chart.locator("g").first().locator("rect");
+  const sourceCells = cells.and(page.locator('rect[y="49"]'));
+  const col = await sourceCells.evaluateAll((rects, textX) =>
+    rects.findIndex((rect) => Math.abs(
+      Number(rect.getAttribute("x")) + Number(rect.getAttribute("width")) / 2 -
+      Number(textX),
+    ) < 0.01), x);
+  expect(col).toBeGreaterThanOrEqual(0);
+  const from = sourceCells.nth(col);
+  const to = cells.and(page.locator('rect[y="48"]')).nth(col);
   await from.click();
   await to.hover();
   await expect(chart.locator(".chart-increase-target")).toBeVisible();
@@ -1484,7 +1486,7 @@ test("yoke and regular charts offer different stitch choices", async ({
   await page.getByRole("button", { name: "Help and examples" }).click();
   await page
     .getByRole("article")
-    .filter({ hasText: "Tidal Fish Yoke" })
+    .filter({ hasText: "Star Sweater" })
     .getByRole("button", { name: "Open example" })
     .click();
   await add.click();

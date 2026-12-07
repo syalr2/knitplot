@@ -1,8 +1,16 @@
 "use client";
 
 import { CSSProperties, useCallback, useEffect, useRef, useState } from "react";
-import type { ChartDocument } from "@/lib/chart";
+import { ConnectedKnitPreview } from "./connected-knit-preview";
+import { YokePhotoSample } from "./yoke-photo-sample";
 import { YokeTourScene, type YokeTourSceneName } from "./yoke-tour-scene";
+import {
+  GarmentTourScene,
+  type GarmentTourSceneName,
+} from "./garment-tour-scene";
+import type { GarmentKind } from "@/lib/garment-studio";
+import { renderGarmentPhoto } from "@/lib/garment-photo";
+import { loadGarmentTexture } from "./garment-knit-preview";
 import {
   tutorialExamples,
   type TutorialExample,
@@ -12,7 +20,7 @@ const TUTORIAL_STORAGE_KEY = "knitplot-tutorial-v1";
 
 type TourStep = {
   target?: string;
-  scene?: "file" | YokeTourSceneName;
+  scene?: "file" | "studio-entry" | YokeTourSceneName | GarmentTourSceneName;
   eyebrow: string;
   title: string;
   body: string;
@@ -123,11 +131,109 @@ const yokeSteps: TourStep[] = [
     scene: "editor",
     eyebrow: "Yoke Design Studio",
     title: "Refine your shaping as you draw",
-    body: "Use Stitches to draft shaping changes directly on the chart, then choose Review shaping changes to check the stitch counts before applying. Open Tidal Fish Yoke from Help and examples to try it on a finished design.",
+    body: "Use Stitches to draft shaping changes directly on the chart, then choose Review shaping changes to check the stitch counts before applying. Open Star Sweater from Help and examples to try it on a finished design.",
   },
 ];
 
 const fullTour = [...regularSteps, ...yokeSteps];
+type TourRoute = "full" | TutorialExample["tutorial"];
+
+const exampleLabels: Record<
+  TutorialExample["tutorial"],
+  { type: string; tutorial: string }
+> = {
+  chart: { type: "Flat chart", tutorial: "Chart tutorial" },
+  yoke: { type: "Circular yoke", tutorial: "Yoke tutorial" },
+  sock: { type: "Sock Studio", tutorial: "Sock tutorial" },
+  hat: { type: "Hat Studio", tutorial: "Hat tutorial" },
+};
+
+const garmentSteps = (kind: GarmentKind): TourStep[] => {
+  const hat = kind === "hat";
+  const name = hat ? "Hat Studio" : "Sock Studio";
+  const steps: Omit<TourStep, "eyebrow">[] = [
+    {
+      target: "new-chart",
+      scene: "studio-entry",
+      title: `Open ${name}`,
+      body: `Choose + New chart → ${name} to start. This tour uses a sample and won’t add or change any of your charts.`,
+    },
+    {
+      target: "garment-plan-input",
+      scene: "garment-plan",
+      title: "Start with measurements or stitch counts",
+      body: "Use measurements to plan from a size, or enter counts if you already know them. Enter your stitch and round gauge, then choose how many times the design repeats around.",
+    },
+    ...(hat
+      ? [
+          {
+            target: "hat-crown-style",
+            scene: "garment-plan" as const,
+            title: "Choose how the crown decreases",
+            body: "Choose spiral, paired, or centred double decreases. Start with the suggested schedule, or open Custom decrease placement to set the rounds and shift the start of the crown.",
+          },
+          {
+            target: "hat-brim",
+            scene: "garment-plan" as const,
+            title: "Plan the brim",
+            body: "Choose no brim, a solid brim, or a separate colourwork brim. For a solid brim, pick 1×1 rib, 2×2 rib, or stockinette.",
+          },
+        ]
+      : [
+          {
+            target: "sock-heel-style",
+            scene: "garment-plan" as const,
+            title: "Plan the heel, foot and toe",
+            body: "Choose a short-row or afterthought heel. Finished foot length includes the toe; KnitPlot reserves toe rounds so they don’t count toward the colourwork chart. Use the suggested toe rounds or enter your own.",
+          },
+        ]),
+    {
+      target: "garment-chart",
+      scene: "garment-editor",
+      title: hat ? "Draw from brim to crown" : "Design the leg and foot",
+      body: hat
+        ? "Use Repeat for a close-up or Whole hat to see the full round. Body edits repeat around the hat. For crown colourwork, choose whether edits apply to this repeat or all repeats."
+        : "In the sock plan, choose a plain foot, reuse the leg chart, or draw a separate foot chart. When the foot has its own chart, switch between Leg, Foot, and Both as you work.",
+    },
+    ...(hat
+      ? [
+          {
+            target: "hat-move-decrease",
+            scene: "garment-editor" as const,
+            title: "Move a crown decrease round",
+            body: "Choose Move decrease, click a decrease in the chart, then pick its new round. The written crown instructions follow the new schedule.",
+          },
+        ]
+      : []),
+    {
+      target: "garment-colours",
+      scene: "garment-editor",
+      title: hat
+        ? "Choose a brim colour"
+        : "Choose colours for the cuff, heel and toe",
+      body: hat
+        ? "For a solid brim, pick a yarn from the palette or enter a custom colour. Use Edit hat plan to revisit the gauge, size, and shaping."
+        : "Pick these yarns independently from the palette, or enter a custom colour. Use Edit sock plan to revisit the gauge and construction.",
+    },
+    {
+      target: "garment-preview",
+      scene: "garment-editor",
+      title: hat ? "See the hat from all sides" : "See how your sock knits up",
+      body: hat
+        ? "Refresh the preview after drawing, then drag to rotate or tilt the hat. Toggle Fold brim up to compare. When you’re ready to knit, use Instructions for the written crown rounds or Knit mode to track your place."
+        : "Refresh the knitted preview after drawing to see how the motifs sit around the sock. When you’re ready to knit, use Instructions for the shaping steps or Knit mode to follow the chart.",
+    },
+  ];
+  return steps.map((step) => ({ ...step, eyebrow: name }));
+};
+
+const tours: Record<TourRoute, TourStep[]> = {
+  full: fullTour,
+  chart: regularSteps,
+  yoke: yokeSteps,
+  sock: garmentSteps("sock"),
+  hat: garmentSteps("hat"),
+};
 
 type Props = {
   tabsFull: boolean;
@@ -144,131 +250,69 @@ type TargetRect = {
   cardHeight: number;
 };
 
-function designBounds(document: ChartDocument) {
-  if (!document.instructions.trimBackground) {
-    return {
-      startRow: 0,
-      endRow: document.height - 1,
-      startColumn: 0,
-      endColumn: document.width - 1,
-    };
-  }
-  const background = document.palette[0].id;
-  const points: Array<[number, number]> = [];
-  document.cells.forEach((row, rowIndex) =>
-    row.forEach((colorId, columnIndex) => {
-      if (colorId !== background) points.push([rowIndex, columnIndex]);
-    }),
-  );
-  if (!points.length)
-    return {
-      startRow: 0,
-      endRow: document.height - 1,
-      startColumn: 0,
-      endColumn: document.width - 1,
-    };
-  return {
-    startRow: Math.max(0, Math.min(...points.map(([row]) => row)) - 2),
-    endRow: Math.min(
-      document.height - 1,
-      Math.max(...points.map(([row]) => row)) + 2,
-    ),
-    startColumn: Math.max(
-      0,
-      Math.min(...points.map(([, column]) => column)) - 2,
-    ),
-    endColumn: Math.min(
-      document.width - 1,
-      Math.max(...points.map(([, column]) => column)) + 2,
-    ),
-  };
-}
-
-function ExamplePreview({ example }: { example: TutorialExample }) {
+function GarmentExamplePreview({ example }: { example: TutorialExample }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    const { document, previewRepeats } = example;
-    if (document.yoke) {
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      const { cells, palette } = document.yoke;
-      const center = canvas.width / 2;
-      const innerRadius = 22;
-      const rowHeight = (center - 10 - innerRadius) / cells.length;
-      cells.forEach((row, round) => {
-        const radius = innerRadius + (round + 0.5) * rowHeight;
-        const pitch = (2 * Math.PI) / row.length;
-        context.lineWidth = rowHeight + 0.5;
-        row.forEach((colour, stitch) => {
-          context.strokeStyle = palette[colour];
-          context.beginPath();
-          context.arc(
-            center,
-            center,
-            radius,
-            stitch * pitch,
-            (stitch + 1) * pitch + 0.003,
-          );
-          context.stroke();
-        });
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    let active = true;
+    void loadGarmentTexture()
+      .then((texture) => {
+        if (!active) return;
+        renderGarmentPhoto(context, texture, example.document, 0, true);
+        canvas.dataset.previewState = "ready";
+      })
+      .catch(() => {
+        if (!active) return;
+        canvas.dataset.previewState = "error";
+        setFailed(true);
       });
-      return;
-    }
-    const bounds = designBounds(document);
-    const sourceRows = bounds.endRow - bounds.startRow + 1;
-    const sourceColumns = bounds.endColumn - bounds.startColumn + 1;
-    const rows = sourceRows * previewRepeats.y;
-    const columns = sourceColumns * previewRepeats.x;
-    const stitchAspect = document.gaugeRows / document.gaugeStitches;
-    const availableWidth = canvas.width - 24;
-    const availableHeight = canvas.height - 20;
-    const cellHeight = Math.min(
-      availableHeight / rows,
-      availableWidth / (columns * stitchAspect),
-    );
-    const cellWidth = cellHeight * stitchAspect;
-    const left = (canvas.width - columns * cellWidth) / 2;
-    const top = (canvas.height - rows * cellHeight) / 2;
-    const colors = new Map(
-      document.palette.map((color) => [color.id, color.hex]),
-    );
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.fillStyle = "#f5f1e8";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    for (let repeatY = 0; repeatY < previewRepeats.y; repeatY += 1) {
-      for (let repeatX = 0; repeatX < previewRepeats.x; repeatX += 1) {
-        for (let row = 0; row < sourceRows; row += 1) {
-          for (let column = 0; column < sourceColumns; column += 1) {
-            const colorId =
-              document.cells[bounds.startRow + row][
-                bounds.startColumn + column
-              ];
-            context.fillStyle = colors.get(colorId) ?? "#ffffff";
-            context.fillRect(
-              left + (repeatX * sourceColumns + column) * cellWidth,
-              top + (repeatY * sourceRows + row) * cellHeight,
-              Math.ceil(cellWidth),
-              Math.ceil(cellHeight),
-            );
-          }
-        }
-      }
-    }
+    return () => {
+      active = false;
+    };
   }, [example]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      width="320"
-      height="320"
-      className={example.document.yoke ? "tutorial-yoke-preview" : undefined}
-      aria-label={`Preview of ${example.title}`}
-      role="img"
-    />
+    <>
+      <canvas
+        ref={canvasRef}
+        className={`tutorial-garment-art tutorial-garment-art--${example.document.garment?.kind}`}
+        width={360}
+        height={360}
+        aria-label={`Knitted preview of ${example.title}`}
+        role="img"
+      />
+      {failed && <p role="status">Preview unavailable</p>}
+    </>
+  );
+}
+
+function ExamplePreview({ example }: { example: TutorialExample }) {
+  const label = `Knitted preview of ${example.title}`;
+  return (
+    <div className="tutorial-example-art">
+      {example.document.yoke ? (
+        <YokePhotoSample
+          document={example.document}
+          ariaLabel={label}
+          thumbnail
+        />
+      ) : example.document.garment ? (
+        <GarmentExamplePreview example={example} />
+      ) : (
+        <ConnectedKnitPreview
+          document={example.document}
+          repeatX={example.previewRepeats.x}
+          repeatY={example.previewRepeats.y}
+          showDiagnostics={false}
+          ariaLabel={label}
+          thumbnail
+        />
+      )}
+    </div>
   );
 }
 
@@ -280,11 +324,13 @@ export function OnboardingTour({
 }: Props) {
   const [view, setView] = useState<"closed" | "welcome" | "tour">("closed");
   const [stepIndex, setStepIndex] = useState(0);
-  const [yokeOnly, setYokeOnly] = useState(false);
-  const steps = yokeOnly ? yokeSteps : fullTour;
+  const [route, setRoute] = useState<TourRoute>("full");
+  const garmentKind = route === "sock" || route === "hat" ? route : null;
+  const steps = tours[route];
   const step = steps[stepIndex];
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
   const tourCardRef = useRef<HTMLElement>(null);
+  const helpButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let timer: number | null = null;
@@ -320,18 +366,19 @@ export function OnboardingTour({
     setView("closed");
     setTargetRect(null);
     onTourFileOpen(false);
+    helpButtonRef.current?.focus({ preventScroll: true });
   }, [onTourFileOpen]);
 
-  function goToStep(index: number, route = steps) {
+  function goToStep(index: number, nextSteps = steps) {
     setTargetRect(null);
     setStepIndex(index);
-    onTourFileOpen(route[index].scene === "file");
+    onTourFileOpen(nextSteps[index].scene === "file");
   }
 
-  function startTour(onlyYoke = false) {
+  function startTour(nextRoute: TourRoute = "full") {
     rememberTour();
-    setYokeOnly(onlyYoke);
-    goToStep(0, onlyYoke ? yokeSteps : fullTour);
+    setRoute(nextRoute);
+    goToStep(0, tours[nextRoute]);
     setView("tour");
   }
 
@@ -346,9 +393,11 @@ export function OnboardingTour({
     if (view !== "tour") return;
     const { target, scene } = step;
     const root =
-      scene && scene !== "file"
-        ? window.document.querySelector("[data-yoke-tour-scene]")
-        : window.document;
+      scene === "garment-plan" || scene === "garment-editor"
+        ? window.document.querySelector("[data-garment-tour-scene]")
+        : scene && scene !== "file" && scene !== "studio-entry"
+          ? window.document.querySelector("[data-yoke-tour-scene]")
+          : window.document;
     const element = target
       ? root?.querySelector<HTMLElement>(`[data-tour="${target}"]`)
       : null;
@@ -399,6 +448,16 @@ export function OnboardingTour({
     return () => window.removeEventListener("keydown", escape);
   }, [view, closeTutorial]);
 
+  useEffect(() => {
+    const card = tourCardRef.current;
+    if (
+      view === "tour" &&
+      card &&
+      !card.contains(window.document.activeElement)
+    )
+      card.focus({ preventScroll: true });
+  }, [view, stepIndex]);
+
   const bubbleStyle = (() => {
     if (!targetRect || typeof window === "undefined") return {};
     if (window.innerWidth < 640)
@@ -421,6 +480,7 @@ export function OnboardingTour({
   return (
     <>
       <button
+        ref={helpButtonRef}
         className="help-button"
         aria-label="Help and examples"
         title="Help and examples"
@@ -459,8 +519,41 @@ export function OnboardingTour({
                 </button>
                 <button onClick={closeTutorial}>I’ll explore myself</button>
               </div>
+            </div>
+            <div className="tutorial-examples">
+              {tutorialExamples.map((example) => (
+                <article className="tutorial-example-card" key={example.id}>
+                  <ExamplePreview example={example} />
+                  <div className="tutorial-example-caption">
+                    <span>{exampleLabels[example.tutorial].type}</span>
+                    <h2>{example.title}</h2>
+                    <div className="tutorial-card-actions">
+                      <button
+                        className="secondary-button tutorial-open-example"
+                        onClick={() => openExample(example.id)}
+                        disabled={tabsFull}
+                      >
+                        Open example
+                      </button>
+                      <button
+                        className="tutorial-card-link"
+                        onClick={() => startTour(example.tutorial)}
+                      >
+                        {exampleLabels[example.tutorial].tutorial}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+            <footer className="tutorial-welcome-footer">
+              {tabsFull ? (
+                <p className="tutorial-limit-note">
+                  Close a chart tab before opening an example.
+                </p>
+              ) : null}
               <button
-                className="tutorial-shortcuts-link text-button"
+                className="tutorial-card-link"
                 onClick={() => {
                   closeTutorial();
                   onShowShortcuts();
@@ -468,49 +561,20 @@ export function OnboardingTour({
               >
                 Keyboard shortcuts
               </button>
-            </div>
-            <div className="tutorial-examples">
-              {tutorialExamples.map((example) => (
-                <article className="tutorial-example-card" key={example.id}>
-                  <ExamplePreview example={example} />
-                  <div>
-                    <span>
-                      {example.document.yoke
-                        ? `Circular yoke · ${example.document.height} rounds`
-                        : `${example.document.width} × ${example.document.height}`}
-                    </span>
-                    <h2>{example.title}</h2>
-                    <p>{example.description}</p>
-                    <button
-                      onClick={() => openExample(example.id)}
-                      disabled={tabsFull}
-                    >
-                      Open example
-                    </button>
-                    {example.id === "tidal-fish-yoke" ? (
-                      <button
-                        className="tutorial-yoke-shortcut"
-                        onClick={() => startTour(true)}
-                      >
-                        Yoke tutorial
-                      </button>
-                    ) : null}
-                  </div>
-                </article>
-              ))}
-            </div>
-            {tabsFull ? (
-              <p className="tutorial-limit-note">
-                Close a chart tab before opening an example.
-              </p>
-            ) : null}
+            </footer>
           </section>
         </div>
       ) : null}
 
       {view === "tour" ? (
         <>
-          {step.scene && step.scene !== "file" ? (
+          {step.scene === "garment-plan" || step.scene === "garment-editor" ? (
+            garmentKind && (
+              <GarmentTourScene kind={garmentKind} scene={step.scene} />
+            )
+          ) : step.scene &&
+            step.scene !== "file" &&
+            step.scene !== "studio-entry" ? (
             <YokeTourScene scene={step.scene} />
           ) : null}
           <div
@@ -539,7 +603,31 @@ export function OnboardingTour({
               }
               style={bubbleStyle}
               role="dialog"
+              aria-modal={step.scene ? true : undefined}
               aria-label={`Tutorial step ${stepIndex + 1} of ${steps.length}`}
+              tabIndex={-1}
+              onKeyDown={(event) => {
+                if (!step.scene) return;
+                event.stopPropagation();
+                if (event.key === "Escape") {
+                  closeTutorial();
+                  return;
+                }
+                if (event.key !== "Tab") return;
+                const buttons = Array.from(
+                  event.currentTarget.querySelectorAll("button"),
+                );
+                const index = buttons.findIndex(
+                  (button) => button === window.document.activeElement,
+                );
+                if (
+                  index === -1 ||
+                  (event.shiftKey ? index === 0 : index === buttons.length - 1)
+                ) {
+                  event.preventDefault();
+                  buttons[event.shiftKey ? buttons.length - 1 : 0]?.focus();
+                }
+              }}
             >
               <div className="tour-card-progress">
                 <span>

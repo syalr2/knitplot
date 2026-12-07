@@ -58,7 +58,7 @@ export function HatCrownFields({
     : undefined;
   return (
     <>
-      <label>
+      <label data-tour="hat-crown-style">
         Crown decreases
         <select
           value={draft.style}

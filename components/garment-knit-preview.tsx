@@ -14,7 +14,7 @@ import { useHatPreviewWorker } from "./use-hat-preview-worker";
 import { PreviewZoom } from "./preview-zoom";
 
 let texture: Promise<ImageData> | undefined;
-function yarnTexture() {
+export function loadGarmentTexture() {
   texture ??= new Promise<ImageData>((resolve, reject) => {
     const image = new Image();
     image.onload = () => {
@@ -76,7 +76,7 @@ export function GarmentKnitPreview({
     canvasRef,
     chart,
     foldedBrim,
-    yarnTexture,
+    loadGarmentTexture,
     { angle: (angle * Math.PI) / 180, tilt, interactive: orbiting },
   );
   useEffect(() => {
@@ -85,7 +85,7 @@ export function GarmentKnitPreview({
     if (!canvas) return;
     let inactive = false;
     let request = 0;
-    void yarnTexture().then(
+    void loadGarmentTexture().then(
       (relief) => {
         if (inactive) return;
         request = requestAnimationFrame(() => {

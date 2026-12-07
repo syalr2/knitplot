@@ -14,7 +14,7 @@ const noCommit = () => false;
 
 export function YokeTourScene({ scene }: { scene: YokeTourSceneName }) {
   const example =
-    scene === "editor" ? tutorialExampleDocument("tidal-fish-yoke") : null;
+    scene === "editor" ? tutorialExampleDocument("star-sweater") : null;
   return createPortal(
     <div data-yoke-tour-scene={scene} inert>
       {scene === "editor" ? (
