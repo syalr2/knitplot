@@ -373,7 +373,9 @@ function makeLatteHat(): ChartDocument {
     name: "Strawberry Latte Hat",
     palette: chart.palette.map(({ id }, index) => ({ id, hex: colors[index] })),
     cells: chart.cells.map((row, y) =>
-      row.map((_, x) => chart.palette[Number(latteHatBand[y - 8]?.[x] ?? 0)].id),
+      row.map(
+        (_, x) => chart.palette[Number(latteHatBand[y - 8]?.[x] ?? 0)].id,
+      ),
     ),
   };
 }

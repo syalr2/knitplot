@@ -92,7 +92,9 @@ test("the example gallery offers an editable example and a focused tour for each
   }
   await page.setViewportSize({ width: 390, height: 750 });
   await help.click();
-  await expect(gallery.locator('canvas[data-preview-state="ready"]')).toHaveCount(4);
+  await expect(
+    gallery.locator('canvas[data-preview-state="ready"]'),
+  ).toHaveCount(4);
   expect(
     await gallery.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
@@ -170,7 +172,9 @@ test("the Sock and Hat Studio tours walk through samples without changing the wo
   await help.click();
   await welcome
     .getByRole("article")
-    .filter({ has: page.getByRole("heading", { name: "Strawberry Latte Hat" }) })
+    .filter({
+      has: page.getByRole("heading", { name: "Strawberry Latte Hat" }),
+    })
     .getByRole("button", { name: "Hat tutorial", exact: true })
     .click();
   await expect(
