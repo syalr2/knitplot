@@ -3,6 +3,7 @@ import "@/app/yoke-designer/yoke.css";
 import "@/app/garment-studio/garment-editor.css";
 
 import Link from "next/link";
+import { useSocialEditTracking } from "./use-social-edit-tracking";
 import { MAX_PALETTE_COLOURS, nextPaletteColour } from "@/lib/palette-colours";
 import { useChartEditorState } from "./use-chart-editor-state";
 import { recordClubCopyEdited, recordUsage } from "@/lib/usage-analytics";
@@ -133,6 +134,8 @@ type ChartMakerProps = {
   accountsEnabled: boolean;
   feedbackFormId?: string;
   localTestChart?: ChartDocument;
+  /** Optional local observer; production defaults to privacy-gated analytics. */
+  onDesignEditConfirmed?: () => void;
   initialGarment?: GarmentKind;
 };
 
@@ -141,6 +144,7 @@ export function ChartMaker({
   accountsEnabled,
   feedbackFormId,
   localTestChart,
+  onDesignEditConfirmed,
   initialGarment,
 }: ChartMakerProps) {
   const [tabs, setTabs] = useState<ChartTab[]>([
@@ -614,7 +618,14 @@ export function ChartMaker({
     updatePreviewSettings(update);
   }
 
+  const requestSocialEdit = useSocialEditTracking(
+    document,
+    activeTabId,
+    onDesignEditConfirmed,
+  );
+
   function recordDrawingEdit() {
+    requestSocialEdit();
     recordClubCopyEdited(activeTabId);
     recordUsage({
       account: viewer ? "signed_in" : "guest",

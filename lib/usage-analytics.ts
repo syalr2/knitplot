@@ -1,4 +1,5 @@
 import { track, type BeforeSendEvent } from "@vercel/analytics";
+import { analyticsAllowed as canTrack } from "./analytics-policy";
 import { sharedChartPath } from "./chart-links";
 
 type UsageContext = {
@@ -16,15 +17,6 @@ const edited = new Set<string>();
 const analyticsHosts = new Set(["knitplot.art", "www.knitplot.art"]);
 const SHARED_VISIT_KEY = "knitplot-shared-visit-v1";
 let sharedVisitRecorded = false;
-
-function canTrack() {
-  return !(
-    process.env.NODE_ENV !== "production" ||
-    typeof window === "undefined" ||
-    !analyticsHosts.has(window.location.hostname) ||
-    navigator.doNotTrack === "1"
-  );
-}
 
 export function recordUsage(context: UsageContext, format?: DownloadFormat) {
   if (!canTrack()) return;
@@ -100,6 +92,8 @@ export function sanitizeAnalyticsEvent(event: BeforeSendEvent, origin: string) {
     if (event.type !== "event") return null;
     return { ...event, url: new URL(sharedChartPath, origin).href };
   }
+  // No raw click IDs, auth state or arbitrary query values in analytics URLs.
+  url.search = "";
   url.hash = "";
   return { ...event, url: url.href };
 }

@@ -1,14 +1,23 @@
 "use client";
 
+import { useEffect } from "react";
+import { usePathname } from "next/navigation";
+import {
+  recordSocialArrival,
+  recordSocialSignupEntry,
+} from "@/lib/social-attribution";
 import { Analytics } from "@vercel/analytics/next";
-import { sanitizeAnalyticsEvent } from "@/lib/usage-analytics";
+import {
+  beforeSendSiteAnalytics,
+  initializeSiteAnalytics,
+} from "@/lib/site-analytics-init";
 
 export function SiteAnalytics() {
-  return (
-    <Analytics
-      beforeSend={(event) =>
-        sanitizeAnalyticsEvent(event, window.location.origin)
-      }
-    />
-  );
+  const pathname = usePathname();
+  useEffect(() => {
+    if (!initializeSiteAnalytics()) return;
+    recordSocialArrival(window.location.search, document.referrer);
+    recordSocialSignupEntry(pathname);
+  }, [pathname]);
+  return <Analytics beforeSend={beforeSendSiteAnalytics} />;
 }
