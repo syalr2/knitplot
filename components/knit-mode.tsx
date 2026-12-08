@@ -183,6 +183,9 @@ export function KnitMode({
     [yoke, model, region, sectionColumns],
   );
   const pageCount = pages?.length ?? 1;
+  const widestSection = pages
+    ? Math.max(...pages.map(({ start, end }) => end - start))
+    : region.document.width;
   // Regular flat rows alternate which physical panel is worked first.
   function workIndex(row: number, index: number) {
     return !yoke && knitRightToLeft(region.document, row)
@@ -1013,6 +1016,13 @@ export function KnitMode({
             </div>
           ) : null}
           {(!sock || region.document.width > 50) && sectionSizeControl}
+          {allowFlatChartOptions && widestSection > sectionColumns && (
+            <small>
+              {pages
+                ? `A section needs ${widestSection} columns to keep the cables whole.`
+                : "This chart stays in one section because no split keeps every cable whole."}
+            </small>
+          )}
           {sockSection && (
             <>
               <label className="knit-section-size">

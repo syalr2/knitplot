@@ -1314,6 +1314,46 @@ test("Knit Mode zooms and follows the start of a flat row on a tablet", async ({
   );
 });
 
+test("Knit Mode splits a wide cable chart without splitting a cable", async ({
+  page,
+}) => {
+  const doc = cloneDocument(defaultDocument);
+  doc.width = 97;
+  doc.cells = doc.cells.map(() => Array(doc.width).fill(doc.palette[0].id));
+  doc.stitchActions = createStitchActions(doc.width, doc.height);
+  doc.stitchActions[doc.height - 1][49] = "c6f";
+  await page.addInitScript(
+    (workspace) => {
+      localStorage.setItem("colorwork-chart-v1", JSON.stringify(workspace));
+    },
+    workspaceSave([newChartTab(doc, "wide-cables")], "wide-cables"),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knit mode", exact: true }).click();
+  const knitMode = page.getByRole("dialog", { name: "Knit mode" });
+  const max = knitMode.getByRole("combobox", {
+    name: "Max columns per section",
+  });
+  await max.selectOption("50");
+  await expect(knitMode.getByText("Columns 50–97")).toBeVisible();
+  const cells = knitMode.locator(".knit-mode-chart > g:first-child > rect");
+  const bottom = (await cells.count()) - 48;
+  await cells.nth(bottom + 5).click();
+  await expect(knitMode.locator(".knit-current-step strong")).toHaveText("C6F");
+  await knitMode
+    .getByRole("button", { name: "Next step", exact: true })
+    .click();
+  await expect(knitMode.getByText("Columns 1–49")).toBeVisible();
+  await expect(knitMode.locator(".knit-current-step strong")).toHaveText(
+    "Knit MC",
+  );
+  await max.selectOption("100");
+  await expect(knitMode.getByText("Columns 1–49")).toHaveCount(0);
+  await expect(knitMode.locator(".knit-current-step strong")).toHaveText(
+    "Knit MC",
+  );
+});
+
 test("wide flat charts work balanced sections in row direction", async ({
   page,
 }) => {
