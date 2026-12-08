@@ -142,6 +142,7 @@ type ChartMakerProps = {
   localTestChart?: ChartDocument;
   /** Optional local observer; production defaults to privacy-gated analytics. */
   onDesignEditConfirmed?: () => void;
+  onDownloadConfirmed?: () => void;
   initialGarment?: GarmentKind;
 };
 
@@ -151,6 +152,7 @@ export function ChartMaker({
   feedbackFormId,
   localTestChart,
   onDesignEditConfirmed,
+  onDownloadConfirmed,
   initialGarment,
 }: ChartMakerProps) {
   const [tabs, setTabs] = useState<ChartTab[]>([
@@ -1879,6 +1881,7 @@ export function ChartMaker({
           </div>
           <div className="utility-actions">
             <ExportTools
+              onDownloadConfirmed={onDownloadConfirmed}
               tabId={activeTabId}
               document={document}
               imageDocument={fullHatGrid?.document}

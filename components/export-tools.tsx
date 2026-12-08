@@ -20,9 +20,11 @@ import { readProject } from "@/lib/project-file";
 import { stitchBitmap } from "@/lib/stitch-bitmap";
 import { recordUsage, type DownloadFormat } from "@/lib/usage-analytics";
 import { canvasBlob, downloadBlob, fileName } from "@/lib/browser-download";
+import { recordPrivateDownload } from "@/lib/private-attribution-client";
 import { DraftChartLinkDialog } from "./draft-chart-link-dialog";
 
 type Props = {
+  onDownloadConfirmed?: () => void;
   document: ChartDocument;
   imageDocument?: ChartDocument;
   tabId: string;
@@ -188,6 +190,7 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
 }
 
 export function ExportTools({
+  onDownloadConfirmed = recordPrivateDownload,
   document,
   imageDocument = document,
   tabId,
@@ -254,6 +257,11 @@ export function ExportTools({
   }
 
   function recordDownload(format: DownloadFormat) {
+    try {
+      onDownloadConfirmed();
+    } catch {
+      /* Analytics cannot break export. */
+    }
     recordUsage(
       {
         account: signedIn ? "signed_in" : "guest",

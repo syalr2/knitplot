@@ -1,3 +1,4 @@
+import { PrivateSignupCompletion } from "@/components/private-signup-completion";
 import type { Metadata } from "next";
 import { accountsConfigured } from "@/lib/auth-config";
 import { ClerkProvider } from "@clerk/nextjs";
@@ -19,6 +20,7 @@ export default function RootLayout({
       <body>
         {children}
         <SiteAnalytics />
+        {accountsConfigured() && <PrivateSignupCompletion />}
       </body>
     </html>
   );
