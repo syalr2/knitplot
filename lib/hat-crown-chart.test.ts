@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cloneDocument, paintYarnCells, rowStitchSteps } from "./chart";
+import {
+  cloneDocument,
+  paintYarnCells,
+  rowStitchSteps,
+  yarnFillTargets,
+} from "./chart";
 import { chartDocumentSchema } from "./chart-schema";
 import {
   hatCrownChart,
@@ -299,6 +304,50 @@ test("crown moves and plan edits preserve paint on surviving lanes", () => {
   );
   assert.equal(hatPlanTrimsArtwork(moved, narrower), true);
   assert.equal(hatCrownColours(reviseHatChart(moved, narrower)), undefined);
+});
+
+test("hat fills follow live stitches across gaps without colouring placeholders", () => {
+  for (const crownStyle of ["spiral", "paired", "centred"] as const) {
+    const chart = createGarmentChart(
+      { ...settings, repeats: 8, crownStyle, crownStartOffset: 2 },
+      14,
+      30,
+      22,
+      30,
+    );
+    chart.cells[0].fill("accent");
+    const grid = hatUnifiedChart(chart)!;
+    const start = grid.crownRows - 1;
+    const column = grid.document.stitchActions![start].indexOf("knit");
+    for (const rowOnly of [true, false]) {
+      const targets = yarnFillTargets(
+        grid.document,
+        start,
+        column,
+        rowOnly,
+        grid.crownRows,
+      );
+      const painted = updateHatUnifiedChart(chart, (section) =>
+        paintYarnCells(section, targets, "ink"),
+      );
+      const output = hatUnifiedChart(painted)!;
+      for (const [row, columns] of output.source.entries()) {
+        for (const [col, cell] of columns.entries()) {
+          const isFilled =
+            cell?.part === "crown" && (!rowOnly || row === start);
+          assert.equal(
+            output.document.cells[row][col],
+            isFilled ? "ink" : grid.document.cells[row][col],
+            `${crownStyle}, row ${row}, column ${col}`,
+          );
+        }
+      }
+      assert.deepEqual(
+        output.document.stitchActions,
+        grid.document.stitchActions,
+      );
+    }
+  }
 });
 
 test("fast decreases can exceed the smooth taper budget for the same gauge", () => {

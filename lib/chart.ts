@@ -444,6 +444,7 @@ export function yarnFillTargets(
   startRow: number,
   startColumn: number,
   rowOnly = false,
+  shapedTopRows = 0,
 ): Array<[number, number]> {
   const colour = document.cells[startRow]?.[startColumn];
   if (
@@ -455,7 +456,19 @@ export function yarnFillTargets(
   const visited = new Set([`${startRow}:${startColumn}`]);
   for (let index = 0; index < queue.length; index++) {
     const [row, column] = queue[index];
-    for (const [r, c] of fillNeighbours(row, column, rowOnly)) {
+    for (const [r, adjacentColumn] of fillNeighbours(row, column, rowOnly)) {
+      let c = adjacentColumn;
+      // A hat's crown grid keeps cast-on columns after their stitches
+      // disappear. On the needle the live stitches on either side meet.
+      if (r === row && row < shapedTopRows) {
+        const step = c - column;
+        while (
+          c >= 0 &&
+          c < document.width &&
+          stitchActionAt(document, row, c) === "no-stitch"
+        )
+          c += step;
+      }
       const key = `${r}:${c}`;
       if (
         visited.has(key) ||

@@ -404,6 +404,80 @@ test("a pale folded stockinette brim keeps its brightness while the hat rotates"
   await expectStableBrimBrightness(page, "stockinette");
 });
 
+test("filling a hat crown colours decrease stitches in the knitted preview", async ({
+  page,
+}, testInfo) => {
+  const hat = createGarmentChart(
+    {
+      kind: "hat",
+      repeats: 8,
+      brim: "solid",
+      brimYarn: "accent",
+      brimRib: "2x2",
+      trimRounds: 14,
+      footLength: 24,
+      heel: "short-row",
+      crownStyle: "centred",
+    },
+    14,
+    36,
+    22,
+    30,
+  );
+  hat.cells.forEach((row) => row.fill("accent"));
+  const swatches = ["#075446", "#c0e5d9", "#075446"];
+  hat.palette.forEach((entry, i) => (entry.hex = swatches[i]));
+  const tab = newChartTab(hat, "hat");
+  await page.addInitScript(
+    ({ key, saved }) => {
+      localStorage.setItem(key, saved);
+      localStorage.setItem("knitplot-tutorial-v1", "seen");
+    },
+    { key: STORAGE_KEY, saved: JSON.stringify(workspaceSave([tab], tab.id)) },
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Whole hat", exact: true }).click();
+  const chart = page.getByRole("img", {
+    name: /^Hat chart: brim, body and crown/,
+  });
+  const preview = page.getByRole("img", {
+    name: "Rotatable knitted hat preview",
+  });
+  await expect(preview).toHaveAttribute("data-preview-state", "ready");
+  const readPixels = () =>
+    preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const before = await readPixels();
+  const grid = hatUnifiedChart(hat)!;
+  const row = grid.crownRows - 1;
+  const col = grid.document.stitchActions![row].indexOf("knit");
+  await page.getByRole("button", { name: "Use Colour 1", exact: true }).click();
+  await page.getByRole("button", { name: "Fill", exact: true }).click();
+  await chart
+    .locator("g")
+    .first()
+    .locator("rect")
+    .nth(row * grid.document.width + col)
+    .click();
+  const savedColours = () =>
+    page.evaluate((key) => {
+      const state = JSON.parse(localStorage.getItem(key) ?? "{}");
+      const chart = state.tabs.find(
+        (item: { id: string }) => item.id === state.activeTabId,
+      ).document as ChartDocument;
+      return chart.garment?.crownColours;
+    }, STORAGE_KEY);
+  await expect
+    .poll(savedColours)
+    .toEqual(
+      grid.plan.counts.slice(1).map((count) => Array(count).fill("ink")),
+    );
+  await page.getByRole("button", { name: "Refresh preview" }).click();
+  await expect.poll(readPixels, { timeout: 15_000 }).not.toEqual(before);
+  await preview.screenshot({
+    path: testInfo.outputPath("recoloured-crown.png"),
+  });
+});
+
 test("hat plan, unified chart, decrease moves and two-axis preview work together", async ({
   page,
 }, testInfo) => {

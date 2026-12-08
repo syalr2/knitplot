@@ -816,7 +816,13 @@ export function ChartMaker({
       if (shouldFill) {
         return paintYarnCells(
           current,
-          yarnFillTargets(current, row, column, tool === "row-fill"),
+          yarnFillTargets(
+            current,
+            row,
+            column,
+            tool === "row-fill",
+            hatGrid?.crownRows,
+          ),
           colorId,
         );
       }
