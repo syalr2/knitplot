@@ -1,3 +1,4 @@
+import { approvedAdSlot } from "./private-attribution-slots";
 import { socialLinks } from "./social-attribution";
 import { NextRequest, NextResponse } from "next/server";
 const stages = new Set([
@@ -25,7 +26,11 @@ export function createAttributionGateway(options: {
     if (!options.enabled()) return empty(404);
     const origin = req.headers.get("origin");
     if (origin !== req.nextUrl.origin) return empty(403);
-    if (req.headers.get("dnt") === "1") return empty();
+    if (
+      req.headers.get("dnt") === "1" ||
+      req.cookies.get("__Host-kp-optout")?.value === "1"
+    )
+      return empty();
     const backend = options.backend();
     if (!backend || backend.token.length < 32) return empty();
     let target: URL;
@@ -60,6 +65,8 @@ export function createAttributionGateway(options: {
         // Match finite reviewed codes without forwarding a raw URL or campaign query.
         if (socialLinks.some((link) => link.code === body.code))
           payload.code = body.code;
+        if (payload.code && approvedAdSlot(payload.code, body.slot))
+          payload.slot = body.slot;
       }
       if (body.stage === "bind_signup_attempt") {
         if (
