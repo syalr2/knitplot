@@ -7,19 +7,17 @@ import {
   recordSocialSignupEntry,
 } from "@/lib/social-attribution";
 import { Analytics } from "@vercel/analytics/next";
-import { sanitizeAnalyticsEvent } from "@/lib/usage-analytics";
+import {
+  beforeSendSiteAnalytics,
+  initializeSiteAnalytics,
+} from "@/lib/site-analytics-init";
 
 export function SiteAnalytics() {
   const pathname = usePathname();
   useEffect(() => {
+    if (!initializeSiteAnalytics()) return;
     recordSocialArrival(window.location.search, document.referrer);
     recordSocialSignupEntry(pathname);
   }, [pathname]);
-  return (
-    <Analytics
-      beforeSend={(event) =>
-        sanitizeAnalyticsEvent(event, window.location.origin)
-      }
-    />
-  );
+  return <Analytics beforeSend={beforeSendSiteAnalytics} />;
 }
