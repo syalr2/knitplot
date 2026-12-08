@@ -13,12 +13,18 @@ import {
   ChartDocument,
   contrastTextColor,
   hasStructuralStitches,
+  hasUnrenderedStitches,
+  isUnrenderedStitch,
   InstructionSettings,
   rowStitchMath,
   rowStitchSteps,
   stitchActionAt,
   stitchActionMath,
   stitchActionSymbol,
+  stitchOption,
+  stitchAnchor,
+  stitchChartSpan,
+  visibleStitchSpan,
   chartCellDisplayColor,
   copyStitchCellColors,
 } from "@/lib/chart";
@@ -100,7 +106,12 @@ function knitRegion(document: ChartDocument, shouldTrim: boolean) {
       minimumRow = Math.min(minimumRow, rowIndex);
       maximumRow = Math.max(maximumRow, rowIndex);
       minimumColumn = Math.min(minimumColumn, columnIndex);
-      maximumColumn = Math.max(maximumColumn, columnIndex);
+      maximumColumn = Math.max(
+        maximumColumn,
+        columnIndex +
+          visibleStitchSpan(document.stitchActions?.[rowIndex], columnIndex) -
+          1,
+      );
     }),
   );
 
@@ -267,6 +278,14 @@ export function KnitMode({
   );
   const displayedRound = row - (sockSection?.offset ?? 0);
   const structural = Boolean(yoke) || hasStructuralStitches(region.document);
+  const textureChart = useMemo(
+    () => hasUnrenderedStitches(region.document),
+    [region.document],
+  );
+  const textureWrongSide =
+    textureChart &&
+    region.document.instructions.construction === "flat" &&
+    row % 2 === 0;
   const rowSteps =
     sectionChart?.rows[row - 1].steps ?? rowStitchSteps(activeDocument, row);
   const rowMath = model?.rounds[row - 1] ?? rowStitchMath(region.document, row);
@@ -282,9 +301,14 @@ export function KnitMode({
       ) + 1
     : clamp(progress.stitch, 0, orderedRowSteps.length);
   const activeStep = stitch > 0 ? orderedRowSteps[stitch - 1] : undefined;
-  const activeStepLabel = activeStep
-    ? workedStepLabel(activeDocument, activeStep, showShapingYarn)
-    : "";
+  const activeStepLabel =
+    activeStep?.action === "ktbl"
+      ? textureWrongSide
+        ? "Purl through the back loop"
+        : "Knit through the back loop"
+      : activeStep
+        ? workedStepLabel(activeDocument, activeStep, showShapingYarn)
+        : "";
   const activeStepMath = activeStep
     ? stitchActionMath(activeStep.action)
     : undefined;
@@ -292,7 +316,9 @@ export function KnitMode({
   const markerColumn =
     stitch > 0 ? (orderedRowSteps[stitch - 1]?.column ?? -1) : -1;
   const markerX =
-    (yoke ? activeDocument.width - markerColumn - 0.5 : markerColumn + 0.5) *
+    (yoke
+      ? activeDocument.width - markerColumn - 0.5
+      : markerColumn + stitchChartSpan(activeStep?.action ?? "knit") / 2) *
     aspect;
   const marker =
     MARKERS.find((choice) => choice.id === progress.markerStyle) ?? MARKERS[1];
@@ -766,7 +792,14 @@ export function KnitMode({
                             : steps;
                           const selectedStitch =
                             orderedSteps.findIndex(
-                              (step) => step.column === columnIndex,
+                              (step) =>
+                                step.column ===
+                                stitchAnchor(
+                                  activeDocument.stitchActions?.[
+                                    chartRowOffset + chartRowIndex
+                                  ],
+                                  columnIndex,
+                                ),
                             ) + 1;
                           if (selectedStitch > 0)
                             update(nextRow, selectedStitch);
@@ -785,6 +818,13 @@ export function KnitMode({
                       columnIndex,
                     );
                     if (action === "knit") return null;
+                    const span = visibleStitchSpan(
+                      activeDocument.stitchActions?.[
+                        chartRowOffset + chartRowIndex
+                      ],
+                      columnIndex,
+                    );
+                    if (span !== stitchChartSpan(action)) return null;
                     const background = chartCellDisplayColor(
                       activeDocument,
                       chartRowOffset + chartRowIndex,
@@ -795,10 +835,10 @@ export function KnitMode({
                       <text
                         key={`${chartRowIndex}-${columnIndex}`}
                         style={{ fill: contrastTextColor(background) }}
-                        x={(columnIndex + 0.5) * aspect}
+                        x={(columnIndex + span / 2) * aspect}
                         y={chartRowIndex + 0.7}
                         textAnchor="middle"
-                        fontSize={Math.min(0.48, aspect * 0.38)}
+                        fontSize={Math.min(0.48, aspect * span * 0.42)}
                       >
                         {stitchActionSymbol(action)}
                       </text>
@@ -1197,12 +1237,30 @@ export function KnitMode({
               <span>Current {structural ? "step" : "stitch"}</span>
               <strong>
                 {activeStep.action === "knit" && activeStepLabel !== "Skip"
-                  ? "Work "
+                  ? textureChart
+                    ? textureWrongSide
+                      ? "Purl "
+                      : "Knit "
+                    : "Work "
                   : ""}
-                {activeStepLabel}
+                {textureWrongSide && activeStep.action === "purl"
+                  ? "Knit"
+                  : activeStepLabel}
               </strong>
               {activeStep.action === "purl" ? (
-                <small>Work one purl stitch as marked.</small>
+                <small>
+                  {textureWrongSide
+                    ? "Knit this stitch on the wrong side."
+                    : "Work one purl stitch as marked."}
+                </small>
+              ) : activeStep.action === "ktbl" ? null : isUnrenderedStitch(
+                  activeStep.action,
+                ) ? (
+                <small>
+                  {textureWrongSide && stitchChartSpan(activeStep.action) > 1
+                    ? "Follow your pattern’s wrong-side instructions for this cross."
+                    : stitchOption(activeStep.action)?.help}
+                </small>
               ) : activeStep.action !== "knit" && activeStepMath ? (
                 <small>
                   {activeStepMath.consumes} stitch

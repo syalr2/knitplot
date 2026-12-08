@@ -45,6 +45,10 @@ import {
   copyStitchCellColors,
   defaultDocument,
   flipGrid,
+  hasCableStitches,
+  hasUnrenderedStitches,
+  isUnrenderedStitch,
+  mirrorStitchLayers,
   paintYarnCells,
   recolourStitchType,
   yarnFillTargets,
@@ -58,6 +62,8 @@ import {
   scaleCells,
   scaleStitchActions,
   stitchActionOptions,
+  stitchChartSpan,
+  unsupportedStitchPreviewMessage,
   stitchPaletteFromActions,
   StitchAction,
   StitchPaletteAction,
@@ -182,6 +188,14 @@ export function ChartMaker({
   }, [hasPendingYokeStitches]);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
   const document = activeTab.document;
+  const previewUnsupported = useMemo(
+    () => hasUnrenderedStitches(document),
+    [document],
+  );
+  const hasCables = useMemo(
+    () => hasCableStitches(document.stitchActions),
+    [document.stitchActions],
+  );
   const garment = garmentChartLayout(document);
   const isSock = garment?.settings.kind === "sock";
   const isHat = garment?.settings.kind === "hat";
@@ -779,6 +793,19 @@ export function ChartMaker({
     const setDrawingDocument = (
       update: (current: ChartDocument) => ChartDocument,
     ) => setDocument((current) => updateStudioDrawable(current, part, update));
+    if (structureAction && stitchChartSpan(structureAction) > 1) {
+      if (shouldFill) return;
+      if (column + stitchChartSpan(structureAction) > drawingDocument.width) {
+        setPasteError("That cable needs more room to the right.");
+        return;
+      }
+      setPasteError("");
+      recordDrawingEdit();
+      setDrawingDocument((current) =>
+        paintStitchCells(current, [[row, column]], structureAction),
+      );
+      return;
+    }
     // Record intentional chart edits, without serializing all cells on every render.
     const colorId = tool === "eraser" ? document.palette[0].id : selectedColor;
     if (
@@ -925,6 +952,16 @@ export function ChartMaker({
   function pasteSelection() {
     if (!selectionClipboard) return;
     try {
+      if (
+        garment &&
+        selectionClipboard.block.stitchActions.some((row) =>
+          row.some(isUnrenderedStitch),
+        )
+      ) {
+        throw new Error(
+          "Cable and lace stitches can only be placed in regular charts.",
+        );
+      }
       const next = pasteChartSelection(
         editDocument,
         selection,
@@ -1167,10 +1204,20 @@ export function ChartMaker({
       updateStudioDrawable(current, editPart, (section) => ({
         ...section,
         cells: flipGrid(section.cells, direction),
-        stitchCellColors: flipGrid(copyStitchCellColors(section), direction),
-        stitchActions: section.stitchActions
-          ? flipGrid(section.stitchActions, direction)
-          : undefined,
+        ...(direction === "horizontal" && section.stitchActions
+          ? mirrorStitchLayers(
+              section.stitchActions,
+              copyStitchCellColors(section),
+            )
+          : {
+              stitchCellColors: flipGrid(
+                copyStitchCellColors(section),
+                direction,
+              ),
+              stitchActions: section.stitchActions
+                ? flipGrid(section.stitchActions, direction)
+                : undefined,
+            }),
       })),
     );
     setSelection(null);
@@ -1184,6 +1231,7 @@ export function ChartMaker({
     if (
       isSock ||
       isHat ||
+      hasCables ||
       document.width > MAX_CHART_ROWS ||
       document.height > MAX_CHART_STITCHES
     )
@@ -1318,7 +1366,7 @@ export function ChartMaker({
 
   function selectStitchAction(action: StitchAction) {
     setStructureAction(action);
-    if (tool !== "fill") setTool("pencil");
+    if (tool !== "fill" || stitchChartSpan(action) > 1) setTool("pencil");
   }
 
   function addStitchToPalette(action: StitchPaletteAction) {
@@ -2315,7 +2363,9 @@ export function ChartMaker({
                             Fill selection
                           </button>
                         ) : null}
-                        {selection && structureAction ? (
+                        {selection &&
+                        structureAction &&
+                        stitchChartSpan(structureAction) === 1 ? (
                           <button
                             className="selection-fill-button"
                             onClick={applyStructureToSelection}
@@ -2564,17 +2614,20 @@ export function ChartMaker({
                               ? !selectionRotationFits()
                               : isHat ||
                                 isSock ||
+                                hasCables ||
                                 document.width > MAX_CHART_ROWS ||
                                 document.height > MAX_CHART_STITCHES,
                             title:
-                              selection && !selectionRotationFits()
-                                ? "The rotated selection would extend beyond the chart"
-                                : !selection && (isSock || isHat)
-                                  ? "Change dimensions in the garment plan"
-                                  : !selection &&
-                                      document.width > MAX_CHART_ROWS
-                                    ? `Rotation would exceed ${MAX_CHART_ROWS} rows`
-                                    : undefined,
+                              !selection && hasCables
+                                ? "Cables can be mirrored, but not rotated onto their sides"
+                                : selection && !selectionRotationFits()
+                                  ? "This selection cannot be rotated in place"
+                                  : !selection && (isSock || isHat)
+                                    ? "Change dimensions in the garment plan"
+                                    : !selection &&
+                                        document.width > MAX_CHART_ROWS
+                                      ? `Rotation would exceed ${MAX_CHART_ROWS} rows`
+                                      : undefined,
                           },
                         ]}
                         undo={undo}
@@ -2767,7 +2820,13 @@ export function ChartMaker({
                     Show / hide <span aria-hidden="true">⌄</span>
                   </span>
                 </summary>
-                {garment ? (
+                {previewUnsupported ? (
+                  <div className="preview-content">
+                    <p className="preview-stale-note" role="status">
+                      {unsupportedStitchPreviewMessage}
+                    </p>
+                  </div>
+                ) : garment ? (
                   <GarmentKnitPreview
                     key={activeTabId}
                     chart={previewDocument}

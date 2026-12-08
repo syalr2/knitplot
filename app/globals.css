@@ -3944,6 +3944,48 @@ button.sock-chart-part-heading {
   font-size: 10px;
   padding: 6px 2px;
 }
+.cable-picker {
+  border: 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 7px;
+  margin: 4px 0 0;
+  min-width: 0;
+  padding: 6px 0 0;
+}
+.cable-picker legend {
+  font-size: 11px;
+  font-weight: 600;
+  padding-right: 5px;
+}
+.cable-picker-fields {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cable-picker-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.stitch-swatch-cross {
+  white-space: normal;
+  font-size: 8px;
+  line-height: 1.05;
+  text-align: center;
+}
+.cable-picker-fields label {
+  display: grid;
+  font-size: 11px;
+  gap: 3px;
+}
+.cable-picker-fields input,
+.cable-picker-fields select {
+  font-size: 12px;
+  min-width: 0;
+  width: 100%;
+}
+.cable-picker button {
+  justify-self: start;
+}
 
 h1,
 h2 {

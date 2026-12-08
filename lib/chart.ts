@@ -1,7 +1,54 @@
+import {
+  crossCableOption,
+  crossCableWidth,
+  mirrorCrossCable,
+  type CrossCableAction,
+} from "./cable-cross";
+
 export type Tool = "pencil" | "fill" | "row-fill" | "eraser" | "select";
 
 export const MAX_CHART_STITCHES = 200;
 export const MAX_CHART_ROWS = 300;
+
+export type CableHold = "f" | "b";
+type CableAction = `c${number}${CableHold}`;
+
+export function cableAction(
+  width: number,
+  hold: CableHold,
+): CableAction | null {
+  return width >= 2 && width <= MAX_CHART_STITCHES && width % 2 === 0
+    ? `c${width}${hold}`
+    : null;
+}
+
+const cableDefinitions = Array.from(
+  { length: MAX_CHART_STITCHES / 2 },
+  (_, index) =>
+    (["f", "b"] as const).map((hold) => {
+      const half = index + 1;
+      const width = half * 2;
+      const value = cableAction(width, hold)!;
+      const side = hold === "f" ? "front" : "back";
+      return {
+        value,
+        width,
+        hold,
+        label: `${width}-stitch cable, ${side}`,
+        shortLabel: value.toUpperCase(),
+        help: `Hold ${half} ${half === 1 ? "stitch" : "stitches"} in ${side}, knit ${half}, then knit ${half} from the cable needle.`,
+      };
+    }),
+).flat();
+
+export const cableActions = cableDefinitions.map(({ value }) => value);
+const cablesByAction = new Map(
+  cableDefinitions.map((cable) => [cable.value, cable]),
+);
+
+export function isNumberedCable(action: StitchAction): action is CableAction {
+  return cablesByAction.has(action as CableAction);
+}
 
 export type CellSelection = {
   startRow: number;
@@ -31,6 +78,15 @@ export type StitchAction =
   | "k2tog"
   | "cdd"
   | "dec"
+  | "ktbl"
+  | "yo"
+  | "ssk3"
+  | "k3tog"
+  | "p2tog"
+  | "lt"
+  | "rt"
+  | CableAction
+  | CrossCableAction
   | "bind-off";
 export type StitchPaletteAction = Exclude<StitchAction, "knit">;
 export type StitchDisplayColors = Partial<Record<StitchPaletteAction, string>>;
@@ -119,13 +175,153 @@ export const stitchActionOptions: Array<{
     shortLabel: "BO",
     help: "Bind off one stitch at this chart position.",
   },
+  {
+    value: "ktbl",
+    label: "Through the back loop",
+    shortLabel: "tbl",
+    help: "Knit through the back loop on the right side; purl through the back loop on the wrong side.",
+  },
+  {
+    value: "yo",
+    label: "Yarn over",
+    shortLabel: "YO",
+    help: "Bring the yarn over the needle to make one new stitch.",
+  },
+  {
+    value: "ssk3",
+    label: "Slip, slip, slip, knit",
+    shortLabel: "SSSK",
+    help: "Work a left-leaning double decrease.",
+  },
+  {
+    value: "k3tog",
+    label: "Knit 3 together",
+    shortLabel: "k3tog",
+    help: "Work a right-leaning double decrease.",
+  },
+  {
+    value: "p2tog",
+    label: "Purl 2 together",
+    shortLabel: "p2tog",
+    help: "Purl two stitches together.",
+  },
+  {
+    value: "lt",
+    label: "Left twist",
+    shortLabel: "LT",
+    help: "Work the two-stitch left twist as described in your pattern.",
+  },
+  {
+    value: "rt",
+    label: "Right twist",
+    shortLabel: "RT",
+    help: "Work the two-stitch right twist as described in your pattern.",
+  },
+  ...cableDefinitions,
 ];
 
-export function stitchActionLabel(action: StitchAction) {
+export function stitchChartSpan(action: StitchAction) {
+  if (action.startsWith("x"))
+    return crossCableWidth(action as CrossCableAction);
+  return action === "lt" || action === "rt"
+    ? 2
+    : (cablesByAction.get(action as CableAction)?.width ?? 1);
+}
+
+export function isUnrenderedStitch(action: StitchAction) {
   return (
-    stitchActionOptions.find((option) => option.value === action)?.shortLabel ??
-    "Knit"
+    stitchChartSpan(action) > 1 ||
+    action === "ktbl" ||
+    action === "yo" ||
+    action === "ssk3" ||
+    action === "k3tog" ||
+    action === "p2tog"
   );
+}
+
+export const unsupportedStitchPreviewMessage =
+  "Knitted previews don’t support the cable or lace stitches in this chart yet. You can still use Knit Mode.";
+
+export function hasUnrenderedStitches(document: ChartDocument) {
+  return Boolean(
+    document.stitchActions?.some((row) => row.some(isUnrenderedStitch)),
+  );
+}
+
+/** Cable anchors are stored at the left edge, regardless of knitting direction. */
+export function stitchAnchor(
+  actions: StitchAction[] | undefined,
+  column: number,
+) {
+  if (!actions || actions[column] !== "knit") return column;
+  // Only the closest non-knit cell to the left can anchor a crossing here.
+  let start = column - 1;
+  while (start >= 0 && actions[start] === "knit") start--;
+  return start >= 0 && start + visibleStitchSpan(actions, start) > column
+    ? start
+    : column;
+}
+
+export function visibleStitchSpan(
+  actions: StitchAction[] | undefined,
+  column: number,
+) {
+  const span = stitchChartSpan(actions?.[column] ?? "knit");
+  return span > 1 &&
+    actions &&
+    column + span <= actions.length &&
+    actions.slice(column + 1, column + span).every((next) => next === "knit")
+    ? span
+    : 1;
+}
+
+export function hasCableStitches(actions: StitchAction[][] | undefined) {
+  return Boolean(
+    actions?.some((row) => row.some((action) => stitchChartSpan(action) > 1)),
+  );
+}
+
+export function mirrorStitchLayers(
+  actions: StitchAction[][],
+  colors: (string | null)[][],
+) {
+  const stitchActions = flipGrid(actions, "horizontal");
+  const stitchCellColors = flipGrid(colors, "horizontal");
+  actions.forEach((line, row) => {
+    line.forEach((action, column) => {
+      if (stitchChartSpan(action) === 1) return;
+      stitchActions[row][line.length - 1 - column] = "knit";
+      stitchCellColors[row][line.length - 1 - column] = null;
+    });
+    line.forEach((action, column) => {
+      const span = visibleStitchSpan(line, column);
+      if (span === 1) return;
+      const start = line.length - column - span;
+      const cable = cablesByAction.get(action as CableAction);
+      stitchActions[row][start] =
+        action === "lt"
+          ? "rt"
+          : action === "rt"
+            ? "lt"
+            : cable
+              ? (cableAction(span, cable.hold === "f" ? "b" : "f") ?? action)
+              : action.startsWith("x")
+                ? mirrorCrossCable(action as CrossCableAction)
+                : action;
+      stitchCellColors[row][start] = colors[row][column];
+    });
+  });
+  return { stitchActions, stitchCellColors };
+}
+
+export function stitchOption(action: StitchAction) {
+  return action.startsWith("x")
+    ? crossCableOption(action as CrossCableAction)
+    : stitchActionOptions.find((option) => option.value === action);
+}
+
+export function stitchActionLabel(action: StitchAction) {
+  return stitchOption(action)?.shortLabel ?? "Knit";
 }
 
 export function stitchActionSymbol(action: StitchPaletteAction) {
@@ -137,7 +333,7 @@ export function stitchActionSymbol(action: StitchPaletteAction) {
 }
 
 export function isShapingAction(action: StitchAction) {
-  return action !== "knit" && action !== "purl" && action !== "no-stitch";
+  return stitchActionMath(action).change !== 0;
 }
 
 export type StitchActionMath = {
@@ -147,16 +343,24 @@ export type StitchActionMath = {
 };
 
 export function stitchActionMath(action: StitchAction): StitchActionMath {
+  const span = stitchChartSpan(action);
+  if (span > 1) return { consumes: span, produces: span, change: 0 };
   const counts =
     action === "no-stitch"
       ? { consumes: 0, produces: 0 }
-      : action === "cast-on" || action === "m1l" || action === "m1r"
+      : action === "cast-on" ||
+          action === "m1l" ||
+          action === "m1r" ||
+          action === "yo"
         ? { consumes: 0, produces: 1 }
         : action === "kfb" || action === "inc"
           ? { consumes: 1, produces: 2 }
-          : action === "ssk" || action === "k2tog" || action === "dec"
+          : action === "ssk" ||
+              action === "k2tog" ||
+              action === "dec" ||
+              action === "p2tog"
             ? { consumes: 2, produces: 1 }
-            : action === "cdd"
+            : action === "cdd" || action === "ssk3" || action === "k3tog"
               ? { consumes: 3, produces: 1 }
               : action === "bind-off"
                 ? { consumes: 1, produces: 0 }
@@ -298,12 +502,10 @@ export function stitchPaletteFromActions(
       if (action !== "knit") found.add(action);
     }),
   );
-  return stitchActionOptions
-    .map((option) => option.value)
-    .filter(
-      (action): action is StitchPaletteAction =>
-        action !== "knit" && found.has(action),
-    );
+  const ordered = stitchActionOptions.flatMap(({ value }) =>
+    value !== "knit" && found.delete(value) ? [value] : [],
+  );
+  return [...ordered, ...found];
 }
 
 export function defaultStitchColor(action: StitchPaletteAction) {
@@ -373,6 +575,24 @@ export function paintStitchCells(
   const colour =
     action === "knit" ? null : (document.stitchColors?.[action] ?? null);
   for (const [row, column] of targets) {
+    const line = stitchActions[row];
+    const span = stitchChartSpan(action);
+    if (!line || column < 0 || column + span > line.length) continue;
+    if (span > 1 && line.slice(column, column + span).includes("no-stitch"))
+      continue;
+    const anchors = new Set(
+      Array.from({ length: span }, (_, offset) =>
+        stitchAnchor(line, column + offset),
+      ),
+    );
+    for (const anchor of anchors) {
+      line[anchor] = "knit";
+      stitchCellColors[row][anchor] = null;
+    }
+    for (let offset = 1; offset < span; offset++) {
+      line[column + offset] = "knit";
+      stitchCellColors[row][column + offset] = null;
+    }
     stitchActions[row][column] = action;
     stitchCellColors[row][column] = colour;
   }
@@ -552,10 +772,20 @@ export function contrastTextColor(hex: string) {
 export function rowStitchSteps(document: ChartDocument, rowNumber: number) {
   const rowIndex = document.height - rowNumber;
   const source = document.cells[rowIndex] ?? [];
-  return source.flatMap((colorId, column) => {
+  const actions = document.stitchActions?.[rowIndex];
+  const steps: { column: number; colorId: string; action: StitchAction }[] = [];
+  for (let column = 0; column < source.length; column++) {
     const action = stitchActionAt(document, rowIndex, column);
-    return action === "no-stitch" ? [] : [{ column, colorId, action }];
-  });
+    if (action === "no-stitch") continue;
+    const span = visibleStitchSpan(actions, column);
+    steps.push({
+      column,
+      colorId: source[column],
+      action: stitchChartSpan(action) === span ? action : "knit",
+    });
+    column += span - 1;
+  }
+  return steps;
 }
 
 export function rowStitchMath(document: ChartDocument, rowNumber: number) {

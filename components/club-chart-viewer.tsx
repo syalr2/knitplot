@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import {
-  stitchActionOptions,
+  stitchOption,
   stitchActionSymbol,
   type ChartDocument,
   type StitchAction,
@@ -205,10 +205,11 @@ export function ClubChartViewer({
         )}
         {!curved && [...used].some((action) => action !== "knit") && (
           <ul className="club-chart-key" aria-label="Stitch key">
-            {stitchActionOptions.map(({ value, label }) =>
-              value !== "knit" && used.has(value) ? (
+            {[...used].map((value) =>
+              value !== "knit" ? (
                 <li key={value}>
-                  <strong>{stitchActionSymbol(value)}</strong> {label}
+                  <strong>{stitchActionSymbol(value)}</strong>{" "}
+                  {stitchOption(value)?.label}
                 </li>
               ) : null,
             )}

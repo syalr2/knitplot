@@ -1,5 +1,8 @@
 import { z } from "zod";
-export const stitchPaletteActionSchema = z.enum([
+import { cableActions, MAX_CHART_STITCHES } from "./chart";
+import { isCrossCableAction, type CrossCableAction } from "./cable-cross";
+
+const baseStitchPaletteActionSchema = z.enum([
   "purl",
   "no-stitch",
   "cast-on",
@@ -12,6 +15,20 @@ export const stitchPaletteActionSchema = z.enum([
   "cdd",
   "dec",
   "bind-off",
+  "ktbl",
+  "yo",
+  "ssk3",
+  "k3tog",
+  "p2tog",
+  "lt",
+  "rt",
+  ...cableActions,
+]);
+export const stitchPaletteActionSchema = z.union([
+  baseStitchPaletteActionSchema,
+  z.custom<CrossCableAction>((value) =>
+    isCrossCableAction(value, MAX_CHART_STITCHES),
+  ),
 ]);
 export const stitchActionSchema = z.union([
   z.literal("knit"),

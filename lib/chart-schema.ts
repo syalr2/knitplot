@@ -104,7 +104,7 @@ export const chartDocumentSchema = z
       .optional(),
     stitchPalette: z
       .array(stitchPaletteActionSchema)
-      .max(12)
+      .max(MAX_CHART_STITCHES * MAX_CHART_ROWS)
       .refine((v) => new Set(v).size === v.length)
       .optional(),
     stitchColors: z.partialRecord(stitchPaletteActionSchema, hex).optional(),

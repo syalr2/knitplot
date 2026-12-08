@@ -15,6 +15,9 @@ import {
   stitchActionAt,
   stitchActionLabel,
   stitchActionSymbol,
+  stitchAnchor,
+  stitchChartSpan,
+  visibleStitchSpan,
   chartCellDisplayColor,
   copyStitchCellColors,
 } from "@/lib/chart";
@@ -54,7 +57,12 @@ function instructionRegion(
       minimumRow = Math.min(minimumRow, rowIndex);
       maximumRow = Math.max(maximumRow, rowIndex);
       minimumColumn = Math.min(minimumColumn, columnIndex);
-      maximumColumn = Math.max(maximumColumn, columnIndex);
+      maximumColumn = Math.max(
+        maximumColumn,
+        columnIndex +
+          visibleStitchSpan(document.stitchActions?.[rowIndex], columnIndex) -
+          1,
+      );
     });
   });
 
@@ -285,6 +293,13 @@ function PrintableChart({
       {document.cells.flatMap((row, rowIndex) =>
         row.map((colorId, columnIndex) => {
           const action = stitchActionAt(document, rowIndex, columnIndex);
+          const actions = document.stitchActions?.[rowIndex];
+          const span = visibleStitchSpan(actions, columnIndex);
+          if (
+            stitchAnchor(actions, columnIndex) !== columnIndex ||
+            stitchChartSpan(action) !== span
+          )
+            return null;
           const symbol =
             action !== "knit"
               ? stitchActionSymbol(action)
@@ -307,12 +322,12 @@ function PrintableChart({
               className="instruction-cell-symbol"
               style={symbolColor ? { fill: symbolColor } : undefined}
               key={`symbol-${rowIndex}-${columnIndex}`}
-              x={(columnIndex + 0.5) * stitchWidth}
+              x={(columnIndex + span / 2) * stitchWidth}
               y={rowIndex + 0.69}
               textAnchor="middle"
               fontSize={Math.min(
                 action === "knit" ? 0.68 : 0.42,
-                stitchWidth * (action === "knit" ? 0.55 : 0.34),
+                stitchWidth * span * (action === "knit" ? 0.55 : 0.34),
               )}
             >
               {symbol}

@@ -1507,6 +1507,153 @@ test("yoke and regular charts offer different stitch choices", async ({
   ).toBeVisible();
 });
 
+test("supported stitch symbols still make knitted previews and undo restores previews after lace", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const add = page.getByRole("button", { name: "+ Add stitch", exact: true });
+  const canvas = page.locator("details.preview canvas.preview-canvas");
+  const refresh = page.getByRole("button", {
+    name: "Refresh preview",
+    exact: true,
+  });
+  const unsupported = page.getByText(/Knitted previews don’t support/);
+  const cells = page.locator(".chart-svg > g:first-child > rect");
+  const width = defaultDocument.width;
+  const bottom = (defaultDocument.height - 1) * width;
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  for (const [name, index] of [
+    ["CO", bottom + 1],
+    ["M1L", bottom - width + 5],
+    ["Purl", bottom + 4],
+    ["k2tog", bottom - 2 * width + 5],
+    ["BO", 5],
+  ] as const) {
+    await add.click();
+    await page.getByRole("button", { name, exact: true }).click();
+    await cells.nth(index).click();
+    await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
+    await expect(unsupported).toHaveCount(0);
+    await refresh.click();
+    await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+    await expect(page.getByText("Preview needs a refresh.")).toHaveCount(0);
+  }
+
+  await add.click();
+  await page.getByRole("button", { name: "YO", exact: true }).click();
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  await cells.nth(bottom + 7).click();
+  await expect(unsupported).toBeVisible();
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(unsupported).toHaveCount(0);
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+});
+
+test("custom cables and lace disable only the preview and still work in Knit Mode", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const add = page.getByRole("button", { name: "+ Add stitch", exact: true });
+  const previewNotice = page.getByText(/Knitted previews don’t support/);
+  await add.click();
+  await page.getByRole("button", { name: "YO", exact: true }).click();
+  await expect(previewNotice).toHaveCount(0);
+  await add.click();
+  const cableWidth = page.getByRole("spinbutton", { name: "Cable stitches" });
+  await cableWidth.fill("9");
+  await expect(
+    page.getByRole("button", { name: "Add cable", exact: true }),
+  ).toBeDisabled();
+  await cableWidth.fill("10");
+  await page
+    .getByRole("combobox", { name: "Hold", exact: true })
+    .selectOption("b");
+  await page.getByRole("button", { name: "Add C10B", exact: true }).click();
+  await expect(previewNotice).toHaveCount(0);
+
+  const chart = page.locator(".chart-svg").first();
+  await chart
+    .locator("g")
+    .first()
+    .locator("rect")
+    .nth((defaultDocument.height - 1) * defaultDocument.width + 1)
+    .click();
+  await expect(chart.getByText("C10B", { exact: true })).toBeVisible();
+  await expect(previewNotice).toBeVisible();
+  await expect(page.locator(".preview-canvas")).toHaveCount(0);
+  await page.getByRole("button", { name: "Knit mode", exact: true }).click();
+  const knitChart = page.locator(".knit-mode-chart");
+  const cells = knitChart.locator("g").first().locator("rect");
+  const lastRowStart = (await cells.count()) - defaultDocument.width;
+  await cells.nth(lastRowStart + 10).click();
+  await expect(page.locator(".knit-current-step strong")).toHaveText("C10B");
+  await expect(page.locator(".knit-current-step small")).toContainText(
+    "Hold 5 stitches in back",
+  );
+  await page.getByRole("button", { name: "Next step", exact: true }).click();
+  await expect(page.locator(".knit-current-step strong")).toHaveText("Knit MC");
+});
+
+test("purl and uneven crosses retain their proper knitting steps", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const add = page.getByRole("button", { name: "+ Add stitch", exact: true });
+  const type = page.getByRole("combobox", { name: "Cable type" });
+  const cross = page.getByRole("combobox", { name: "Cross", exact: true });
+  const chart = page.locator(".chart-svg").first();
+  const cells = chart.locator("g").first().locator("rect");
+  const lastRow = (defaultDocument.height - 1) * defaultDocument.width;
+
+  await add.click();
+  await type.selectOption("split");
+  await cross.selectOption("r");
+  await page.getByRole("button", { name: "Add 2/1 RPC", exact: true }).click();
+  await cells.nth(lastRow + 1).click();
+  await expect(chart.getByText("2/1 RPC", { exact: true })).toBeVisible();
+
+  await add.click();
+  await page.getByRole("combobox", { name: "Work under" }).selectOption("k");
+  await page.getByRole("spinbutton", { name: "Stitches over" }).fill("3");
+  await page.getByRole("button", { name: "Add 3/1 RC", exact: true }).click();
+  await cells.nth(lastRow + 4).click();
+  await expect(chart.getByText("3/1 RC", { exact: true })).toBeVisible();
+
+  await add.click();
+  await type.selectOption("three");
+  await cross.selectOption("l");
+  await page
+    .getByRole("button", { name: "Add 2/1/2 LPC", exact: true })
+    .click();
+  await cells.nth(lastRow + 8).click();
+  await expect(chart.getByText("2/1/2 LPC", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Knitted previews don’t support/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Knit mode", exact: true }).click();
+  const knitCells = page
+    .locator(".knit-mode-chart")
+    .locator("g")
+    .first()
+    .locator("rect");
+  const bottom = (await knitCells.count()) - defaultDocument.width;
+  await knitCells.nth(bottom + 11).click();
+  await expect(page.locator(".knit-current-step strong")).toHaveText(
+    "2/1/2 LPC",
+  );
+  await expect(page.locator(".knit-current-step small")).toContainText(
+    "second cable needle",
+  );
+  const next = page.getByRole("button", { name: "Next step", exact: true });
+  await next.click();
+  await expect(page.locator(".knit-current-step strong")).toHaveText("3/1 RC");
+  await next.click();
+  await expect(page.locator(".knit-current-step strong")).toHaveText("2/1 RPC");
+  await expect(page.locator(".knit-current-step small")).toContainText(
+    "purl 1 from the cable needle",
+  );
+});
+
 test("anonymous editor supports draw, undo, redo, and immediate save/reload", async ({
   page,
 }) => {

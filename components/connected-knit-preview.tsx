@@ -1,7 +1,12 @@
 "use client";
 
 import { RefObject, useEffect, useRef, useState } from "react";
-import { ChartDocument, StitchAction } from "@/lib/chart";
+import {
+  ChartDocument,
+  StitchAction,
+  hasUnrenderedStitches,
+  unsupportedStitchPreviewMessage,
+} from "@/lib/chart";
 import { requestPreviewLayout } from "@/lib/preview-layout-request";
 import type { ConnectedFabric, ConnectedLoop } from "@/lib/connected-preview";
 import {
@@ -61,7 +66,17 @@ function paintSweaterBacking(
     }
 }
 
-export function ConnectedKnitPreview({
+export function ConnectedKnitPreview(props: Props) {
+  if (hasUnrenderedStitches(props.document))
+    return (
+      <p className="preview-stale-note" role="status">
+        {unsupportedStitchPreviewMessage}
+      </p>
+    );
+  return <RenderedKnitPreview {...props} />;
+}
+
+function RenderedKnitPreview({
   document,
   repeatX = 1,
   repeatY = 1,

@@ -9,8 +9,11 @@ import {
   cloneDocument,
   contrastTextColor,
   hasStructuralStitches,
-  stitchActionAt,
+  hasUnrenderedStitches,
   stitchActionSymbol,
+  stitchChartSpan,
+  visibleStitchSpan,
+  unsupportedStitchPreviewMessage,
   chartCellDisplayColor,
 } from "@/lib/chart";
 import { readProject } from "@/lib/project-file";
@@ -83,7 +86,6 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
   );
   for (let row = 0; row < document.height; row += 1) {
     for (let column = 0; column < document.width; column += 1) {
-      const action = stitchActionAt(document, row, column);
       const yarnColor = palette.get(document.cells[row][column]);
       context.fillStyle = chartCellDisplayColor(
         document,
@@ -97,7 +99,14 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
         cellWidth,
         cellHeight,
       );
-      if (action !== "knit") {
+    }
+  }
+
+  document.stitchActions?.forEach((actions, row) => {
+    actions.forEach((action, column) => {
+      const yarnColor = palette.get(document.cells[row][column]);
+      const span = visibleStitchSpan(actions, column);
+      if (action !== "knit" && stitchChartSpan(action) === span) {
         context.fillStyle = contrastTextColor(
           chartCellDisplayColor(document, row, column, yarnColor),
         );
@@ -105,13 +114,13 @@ function renderChart(document: ChartDocument, showGrid: boolean) {
         context.textAlign = "center";
         context.fillText(
           stitchActionSymbol(action),
-          left + (column + 0.5) * cellWidth,
+          left + (column + span / 2) * cellWidth,
           top + (row + 0.68) * cellHeight,
         );
         context.textAlign = "left";
       }
-    }
-  }
+    });
+  });
 
   for (let column = 0; showGrid && column <= document.width; column += 1) {
     context.beginPath();
@@ -297,6 +306,10 @@ export function ExportTools({
   }
 
   async function downloadPreview() {
+    if (hasUnrenderedStitches(document)) {
+      setMessage(unsupportedStitchPreviewMessage);
+      return;
+    }
     const canvas = previewCanvasRef.current;
     if (
       !canvas ||

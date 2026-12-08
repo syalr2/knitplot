@@ -1,4 +1,4 @@
-import { rowStitchSteps, type ChartDocument } from "./chart";
+import { hasCableStitches, rowStitchSteps, type ChartDocument } from "./chart";
 
 export function knitRightToLeft(document: ChartDocument, row: number) {
   return (
@@ -20,6 +20,8 @@ export function knitColumnSections(width: number, columns: number) {
 }
 
 export function knitChartPages(document: ChartDocument, columns: number) {
+  // Keep a complete cable on screen even when it crosses a page boundary.
+  if (hasCableStitches(document.stitchActions)) return null;
   const ranges = knitColumnSections(document.width, columns);
   if (ranges.length === 1) return null;
   const rows = document.cells.map((_, index) => {

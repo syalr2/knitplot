@@ -10,6 +10,8 @@ import {
   stitchActionAt,
   stitchActionLabel,
   stitchActionSymbol,
+  stitchChartSpan,
+  visibleStitchSpan,
   chartCellDisplayColor,
   StitchAction,
   Tool,
@@ -227,7 +229,8 @@ export function ChartGrid({
     onStrokeStart?.();
     strokeActive.current = true;
     const fill = tool === "fill" || tool === "row-fill";
-    drawing.current = !fill;
+    drawing.current =
+      !fill && (!structureAction || stitchChartSpan(structureAction) === 1);
     previousCell.current = `${cell.row}:${cell.column}`;
     onPaint?.(cell.row, cell.column, fill);
   }
@@ -467,6 +470,11 @@ export function ChartGrid({
                     (garmentChart && action === "no-stitch")
                   )
                     return null;
+                  const span = visibleStitchSpan(
+                    document.stitchActions?.[rowIndex],
+                    columnIndex,
+                  );
+                  if (span !== stitchChartSpan(action)) return null;
                   const background = chartCellDisplayColor(
                     document,
                     rowIndex,
@@ -474,21 +482,34 @@ export function ChartGrid({
                     palette.get(document.cells[rowIndex][columnIndex]),
                   );
                   return (
-                    <text
-                      key={`${rowIndex}-${columnIndex}`}
-                      style={{ fill: contrastTextColor(background) }}
-                      x={(columnIndex + 0.5) * aspect}
-                      y={rowIndex + 0.69}
-                      transform={
-                        upsideDown
-                          ? `rotate(180 ${(columnIndex + 0.5) * aspect} ${rowIndex + 0.5})`
-                          : undefined
-                      }
-                      textAnchor="middle"
-                      fontSize={Math.min(0.45, aspect * 0.35)}
-                    >
-                      {stitchActionSymbol(action)}
-                    </text>
+                    <g key={`${rowIndex}-${columnIndex}`}>
+                      {span > 1 && (
+                        <rect
+                          x={(columnIndex + 0.06) * aspect}
+                          y={rowIndex + 0.07}
+                          width={(span - 0.12) * aspect}
+                          height={0.86}
+                          rx={0.08}
+                          fill={background}
+                          stroke={contrastTextColor(background)}
+                          strokeWidth={0.06}
+                        />
+                      )}
+                      <text
+                        style={{ fill: contrastTextColor(background) }}
+                        x={(columnIndex + span / 2) * aspect}
+                        y={rowIndex + 0.69}
+                        transform={
+                          upsideDown
+                            ? `rotate(180 ${(columnIndex + span / 2) * aspect} ${rowIndex + 0.5})`
+                            : undefined
+                        }
+                        textAnchor="middle"
+                        fontSize={Math.min(0.48, aspect * span * 0.42)}
+                      >
+                        {stitchActionSymbol(action)}
+                      </text>
+                    </g>
                   );
                 }),
               )}
@@ -647,9 +668,11 @@ export function ChartGrid({
               : structureAction === "knit"
                 ? "Click and drag to remove stitch symbols, keeping yarn colours. With Fill, click a connected group of symbols to remove them."
                 : structureAction
-                  ? tool === "fill"
-                    ? `Click an area to fill it with ${stitchActionLabel(structureAction)}.`
-                    : `Click and drag to mark cells as ${stitchActionLabel(structureAction)}${document.guides.symmetry !== "none" ? " with live symmetry" : ""}.`
+                  ? stitchChartSpan(structureAction) > 1
+                    ? `Click the leftmost of ${stitchChartSpan(structureAction)} cells to place ${stitchActionLabel(structureAction)}.`
+                    : tool === "fill"
+                      ? `Click an area to fill it with ${stitchActionLabel(structureAction)}.`
+                      : `Click and drag to mark cells as ${stitchActionLabel(structureAction)}${document.guides.symmetry !== "none" ? " with live symmetry" : ""}.`
                   : tool === "fill"
                     ? "Click an area to fill its yarn colour. Stitch symbols stay in place."
                     : tool === "select"

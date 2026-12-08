@@ -2,10 +2,14 @@ import {
   copyStitchCellColors,
   createStitchActions,
   flipGrid,
+  mirrorStitchLayers,
   paintStitchCells,
   paintYarnCells,
   rotateGridClockwise,
   stitchActionAt,
+  stitchAnchor,
+  stitchChartSpan,
+  visibleStitchSpan,
   type CellSelection,
   type ChartDocument,
   type StitchAction,
@@ -93,12 +97,22 @@ export function copySelectionBlock(
       (_, row) =>
         Array.from(
           { length: area.endColumn - area.startColumn + 1 },
-          (_, column) =>
-            stitchActionAt(
-              document,
-              area.startRow + row,
-              area.startColumn + column,
-            ),
+          (_, column) => {
+            const r = area.startRow + row;
+            const c = area.startColumn + column;
+            const action = stitchActionAt(document, r, c);
+            const span = stitchChartSpan(action);
+            return span > 1 &&
+              (c + span - 1 > area.endColumn ||
+                visibleStitchSpan(document.stitchActions?.[r], c) !== span ||
+                (area.mask &&
+                  Array.from(
+                    { length: span },
+                    (_, i) => area.mask?.[row]?.[column + i],
+                  ).some((covered) => !covered)))
+              ? "knit"
+              : action;
+          },
         ),
     ),
   };
@@ -111,6 +125,16 @@ export function canRotateSelection(
   return (
     !!area &&
     inside(document, area) &&
+    !targets(area).some(
+      ([row, column]) =>
+        stitchChartSpan(
+          stitchActionAt(
+            document,
+            row,
+            stitchAnchor(document.stitchActions?.[row], column),
+          ),
+        ) > 1,
+    ) &&
     area.startRow + area.endColumn - area.startColumn + 1 <= document.height &&
     area.startColumn + area.endRow - area.startRow + 1 <= document.width
   );
@@ -135,7 +159,11 @@ function clear(
     if (yarnOnly && layers.stitchActions[row][column] === "no-stitch") continue;
     layers.cells[row][column] = background;
     layers.stitchCellColors[row][column] = null;
-    if (!yarnOnly) layers.stitchActions[row][column] = "knit";
+    if (!yarnOnly) {
+      const anchor = stitchAnchor(layers.stitchActions[row], column);
+      layers.stitchActions[row][anchor] = "knit";
+      layers.stitchCellColors[row][anchor] = null;
+    }
   }
 }
 function write(
@@ -145,6 +173,21 @@ function write(
   startColumn: number,
   yarnOnly: boolean,
 ) {
+  if (!yarnOnly) {
+    block.cells.forEach((row, dy) =>
+      row.forEach((_, dx) => {
+        if (block.mask && !block.mask[dy]?.[dx]) return;
+        const line = layers.stitchActions[startRow + dy];
+        const column = startColumn + dx;
+        if (!line || column >= line.length) return;
+        const anchor = stitchAnchor(line, column);
+        if (stitchChartSpan(line[anchor]) > 1) {
+          line[anchor] = "knit";
+          layers.stitchCellColors[startRow + dy][anchor] = null;
+        }
+      }),
+    );
+  }
   block.cells.forEach((row, dy) =>
     row.forEach((color, dx) => {
       const y = startRow + dy,
@@ -152,8 +195,13 @@ function write(
       if (block.mask && !block.mask[dy]?.[dx]) return;
       if (layers.cells[y]?.[x] === undefined) return;
       layers.cells[y][x] = color;
-      if (!yarnOnly)
-        layers.stitchActions[y][x] = block.stitchActions[dy]?.[dx] ?? "knit";
+      if (!yarnOnly) {
+        const action = block.stitchActions[dy]?.[dx] ?? "knit";
+        layers.stitchActions[y][x] =
+          x + stitchChartSpan(action) <= layers.stitchActions[y].length
+            ? action
+            : "knit";
+      }
       layers.stitchCellColors[y][x] = yarnOnly
         ? null
         : (block.stitchCellColors[dy]?.[dx] ?? null);
@@ -225,8 +273,12 @@ export function reduceSelectionEdit(
           : flipGrid(grid, action.transform);
       block = {
         cells: transform(block.cells),
-        stitchActions: transform(block.stitchActions),
-        stitchCellColors: transform(block.stitchCellColors),
+        ...(action.transform === "horizontal"
+          ? mirrorStitchLayers(block.stitchActions, block.stitchCellColors)
+          : {
+              stitchActions: transform(block.stitchActions),
+              stitchCellColors: transform(block.stitchCellColors),
+            }),
         ...(block.mask ? { mask: transform(block.mask) } : {}),
       };
     }
