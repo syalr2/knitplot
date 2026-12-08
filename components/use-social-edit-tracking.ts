@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import type { ChartDocument } from "@/lib/chart";
 import { recordSocialFirstEdit } from "@/lib/social-attribution";
+import { recordPrivateEdit } from "@/lib/private-attribution-client";
 import { chartDesignChanged } from "@/lib/chart-design-change";
 export function useSocialEditTracking(
   document: ChartDocument,
@@ -18,8 +19,10 @@ export function useSocialEditTracking(
       before &&
       before.tabId === tabId &&
       chartDesignChanged(before.document, document)
-    )
+    ) {
       confirmed();
+      recordPrivateEdit();
+    }
   }, [document, tabId, confirmed]);
   return () => {
     pending.current = { document, tabId };
