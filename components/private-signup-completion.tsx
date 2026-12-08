@@ -1,4 +1,5 @@
 "use client";
+import { privateAttributionChoiceAllows } from "@/lib/private-attribution-choice";
 import { useUser } from "@clerk/nextjs";
 import { useEffect } from "react";
 import { analyticsAllowed } from "@/lib/analytics-policy";
@@ -11,7 +12,8 @@ export function PrivateSignupCompletion({
   const enabled =
     (process.env.NODE_ENV === "development" && localTest) ||
     (process.env.NEXT_PUBLIC_PRIVATE_ATTRIBUTION_ENABLED === "true" &&
-      analyticsAllowed());
+      analyticsAllowed() &&
+      privateAttributionChoiceAllows());
   useEffect(() => {
     if (!enabled || !isLoaded || !isSignedIn) return;
     const controller = new AbortController();

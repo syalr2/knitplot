@@ -1,4 +1,5 @@
 "use client";
+import { privateAttributionChoiceAllows } from "@/lib/private-attribution-choice";
 import { SignUp, useSignUp } from "@clerk/nextjs";
 import { useEffect, useState, type ComponentProps } from "react";
 import { analyticsAllowed } from "@/lib/analytics-policy";
@@ -12,7 +13,8 @@ export function AttributedSignUp({
   const enabled =
     (process.env.NODE_ENV === "development" && localTest) ||
     (process.env.NEXT_PUBLIC_PRIVATE_ATTRIBUTION_ENABLED === "true" &&
-      analyticsAllowed());
+      analyticsAllowed() &&
+      privateAttributionChoiceAllows());
   useEffect(() => {
     if (!enabled) return;
     let active = true;

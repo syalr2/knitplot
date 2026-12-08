@@ -50,6 +50,14 @@ test("gateway rejects disabled/cross-origin/DNT/oversized traffic and forwards o
       (await gateway(request({ stage: "edit", raw: "x".repeat(3000) }))).status,
       413,
     );
+    assert.equal(
+      (
+        await gateway(
+          request({ stage: "edit" }, { cookie: "__Host-kp-optout=1" }),
+        )
+      ).status,
+      204,
+    );
     assert.equal(seen.length, 0);
     const r = await gateway(
       request(
