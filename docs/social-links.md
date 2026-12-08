@@ -37,3 +37,28 @@ The four combinations of instagram/facebook + paid_social + star_sweater/dutch_b
 Unknown/duplicate/missing tags are rejected. Raw click IDs such as fbclid can coexist in the browser URL but are neither persisted in the attribution marker nor included in analytics URLs or event properties.
 
 The existing Instagram and Facebook referrer counts are an untagged historical baseline. They do not establish chart edits, signup completion, paid traffic, or a specific creative, and this implementation does not backfill them.
+
+## Approved experiment creative versions
+
+These exact versions are allowlisted for both platforms and media types. They do not relabel legacy links. Attach each URL only to its matching creative. No signup-completion tracking is added. The two event properties remain `channel` and `creative`.
+
+| Link code                        | Exact destination                                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| ig_paid_dutch_bunny_v9           | https://knitplot.art/?utm_source=instagram&utm_medium=paid_social&utm_campaign=dutch_bunny&utm_content=reel_v9           |
+| ig_organic_dutch_bunny_v9        | https://knitplot.art/?utm_source=instagram&utm_medium=organic_social&utm_campaign=dutch_bunny&utm_content=reel_v9        |
+| fb_paid_dutch_bunny_v9           | https://knitplot.art/?utm_source=facebook&utm_medium=paid_social&utm_campaign=dutch_bunny&utm_content=reel_v9            |
+| fb_organic_dutch_bunny_v9        | https://knitplot.art/?utm_source=facebook&utm_medium=organic_social&utm_campaign=dutch_bunny&utm_content=reel_v9         |
+| ig_paid_sweater_colourways_v6    | https://knitplot.art/?utm_source=instagram&utm_medium=paid_social&utm_campaign=sweater_colourways&utm_content=reel_v6    |
+| ig_organic_sweater_colourways_v6 | https://knitplot.art/?utm_source=instagram&utm_medium=organic_social&utm_campaign=sweater_colourways&utm_content=reel_v6 |
+| fb_paid_sweater_colourways_v6    | https://knitplot.art/?utm_source=facebook&utm_medium=paid_social&utm_campaign=sweater_colourways&utm_content=reel_v6     |
+| fb_organic_sweater_colourways_v6 | https://knitplot.art/?utm_source=facebook&utm_medium=organic_social&utm_campaign=sweater_colourways&utm_content=reel_v6  |
+| ig_paid_sock_studio_v6           | https://knitplot.art/?utm_source=instagram&utm_medium=paid_social&utm_campaign=sock_studio&utm_content=reel_v6           |
+| ig_organic_sock_studio_v6        | https://knitplot.art/?utm_source=instagram&utm_medium=organic_social&utm_campaign=sock_studio&utm_content=reel_v6        |
+| fb_paid_sock_studio_v6           | https://knitplot.art/?utm_source=facebook&utm_medium=paid_social&utm_campaign=sock_studio&utm_content=reel_v6            |
+| fb_organic_sock_studio_v6        | https://knitplot.art/?utm_source=facebook&utm_medium=organic_social&utm_campaign=sock_studio&utm_content=reel_v6         |
+| ig_paid_hat_studio_v3            | https://knitplot.art/?utm_source=instagram&utm_medium=paid_social&utm_campaign=hat_studio&utm_content=reel_v3            |
+| ig_organic_hat_studio_v3         | https://knitplot.art/?utm_source=instagram&utm_medium=organic_social&utm_campaign=hat_studio&utm_content=reel_v3         |
+| fb_paid_hat_studio_v3            | https://knitplot.art/?utm_source=facebook&utm_medium=paid_social&utm_campaign=hat_studio&utm_content=reel_v3             |
+| fb_organic_hat_studio_v3         | https://knitplot.art/?utm_source=facebook&utm_medium=organic_social&utm_campaign=hat_studio&utm_content=reel_v3          |
+
+For Meta Ads Manager, use the matching full destination above, or website URL `https://knitplot.art/` and the exact query without `?` in URL parameters. Use explicit platform links; do not substitute dynamic source values that differ from `instagram` or `facebook`. A generic profile link still attributes creative `profile`. QA windows and deployment evidence are recorded in the separate release handoff.

@@ -49,8 +49,8 @@ function fixture() {
 const search = (code: string) => new URL(socialLinkUrl(code)).search;
 
 test("all reviewed Instagram/Facebook organic/paid links resolve to at most two literal properties", () => {
-  assert.equal(socialLinks.length, 14);
-  assert.equal(new Set(socialLinks.map((x) => x.code)).size, 14);
+  assert.equal(socialLinks.length, 30);
+  assert.equal(new Set(socialLinks.map((x) => x.code)).size, 30);
   for (const link of socialLinks) {
     const query = search(link.code);
     assert.equal(socialLinkFromSearch(query)?.code, link.code);
@@ -370,4 +370,90 @@ test("hat crown paint is a design edit while hat planning alone is not", () => {
     }),
     true,
   );
+});
+
+test("approved creative versions preserve exact platform/medium attribution and deduplicate reloads", () => {
+  const approved = [
+    ["dutch_bunny", "reel_v9", "dutch_bunny_v9"],
+    ["sweater_colourways", "reel_v6", "sweater_colourways_v6"],
+    ["sock_studio", "reel_v6", "sock_studio_v6"],
+    ["hat_studio", "reel_v3", "hat_studio_v3"],
+  ] as const;
+  for (const [campaign, content, creative] of approved)
+    for (const [source, short] of [
+      ["instagram", "ig"],
+      ["facebook", "fb"],
+    ] as const)
+      for (const [medium, suffix] of [
+        ["organic_social", "organic"],
+        ["paid_social", "paid"],
+      ] as const) {
+        const channel = `${short}_${suffix}`;
+        const code = `${channel}_${creative}`;
+        const url = new URL(socialLinkUrl(code));
+        assert.equal(url.searchParams.get("utm_source"), source);
+        assert.equal(url.searchParams.get("utm_medium"), medium);
+        assert.equal(url.searchParams.get("utm_campaign"), campaign);
+        assert.equal(url.searchParams.get("utm_content"), content);
+        const f = fixture();
+        f.core.arrival(url.search);
+        f.core.arrival(url.search);
+        f.core.arrival("");
+        f.core.firstEdit();
+        const reload = createSocialAttribution({
+          storage: () => f.storage,
+          now: () => 10000001,
+          emit: (name, data) => f.events.push({ name, data }),
+        });
+        reload.arrival(url.search);
+        reload.firstEdit();
+        assert.deepEqual(f.events, [
+          { name: "Social tagged arrival", data: { channel, creative } },
+          { name: "Social first chart edit", data: { channel, creative } },
+        ]);
+        for (const key of [
+          "utm_source",
+          "utm_medium",
+          "utm_campaign",
+          "utm_content",
+        ])
+          assert.equal(
+            socialLinkFromSearch(
+              url.search + `&${key}=${url.searchParams.get(key)}`,
+            ),
+            null,
+          );
+        assert.equal(
+          socialLinkFromSearch(url.search.replace(content, "reel_v999")),
+          null,
+        );
+      }
+});
+
+test("legacy links retain their original creative labels and unspecified paid forms", () => {
+  const legacy = socialLinks.filter((link) =>
+    [
+      "profile",
+      "star_sweater_v1",
+      "dutch_bunny_v4",
+      "star_sweater_unspecified",
+      "dutch_bunny_unspecified",
+    ].includes(link.creative),
+  );
+  assert.equal(legacy.length, 14);
+  for (const link of legacy) {
+    assert.equal(
+      socialLinkFromSearch(search(link.code))?.creative,
+      link.creative,
+    );
+    if (link.creative.endsWith("unspecified")) assert.equal(link.content, null);
+  }
+  for (const source of ["instagram", "facebook"])
+    for (const campaign of ["sweater_colourways", "sock_studio", "hat_studio"])
+      assert.equal(
+        socialLinkFromSearch(
+          `?utm_source=${source}&utm_medium=paid_social&utm_campaign=${campaign}`,
+        ),
+        null,
+      );
 });

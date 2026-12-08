@@ -11,13 +11,30 @@ type SocialLink = {
   code: string;
   source: SocialPlatform;
   medium: SocialMedium;
-  campaign: "profile" | "star_sweater" | "dutch_bunny";
-  content: "profile" | "reel_v1" | "reel_v4" | null;
+  campaign:
+    | "profile"
+    | "star_sweater"
+    | "dutch_bunny"
+    | "sweater_colourways"
+    | "sock_studio"
+    | "hat_studio";
+  content:
+    | "profile"
+    | "reel_v1"
+    | "reel_v4"
+    | "reel_v6"
+    | "reel_v9"
+    | "reel_v3"
+    | null;
   channel: SocialChannel;
   creative:
     | "profile"
     | "star_sweater_v1"
     | "dutch_bunny_v4"
+    | "dutch_bunny_v9"
+    | "sweater_colourways_v6"
+    | "sock_studio_v6"
+    | "hat_studio_v3"
     | "star_sweater_unspecified"
     | "dutch_bunny_unspecified";
 };
@@ -50,6 +67,10 @@ export const socialLinks: readonly SocialLink[] = (
     ...(["organic_social", "paid_social"] as const).flatMap((medium) => [
       make(medium, "star_sweater", "reel_v1", "star_sweater_v1"),
       make(medium, "dutch_bunny", "reel_v4", "dutch_bunny_v4"),
+      make(medium, "dutch_bunny", "reel_v9", "dutch_bunny_v9"),
+      make(medium, "sweater_colourways", "reel_v6", "sweater_colourways_v6"),
+      make(medium, "sock_studio", "reel_v6", "sock_studio_v6"),
+      make(medium, "hat_studio", "reel_v3", "hat_studio_v3"),
     ]),
     make("paid_social", "star_sweater", null, "star_sweater_unspecified"),
     make("paid_social", "dutch_bunny", null, "dutch_bunny_unspecified"),
