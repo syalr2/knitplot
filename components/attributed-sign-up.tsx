@@ -2,7 +2,7 @@
 import { privateAttributionChoiceAllows } from "@/lib/private-attribution-choice";
 import { SignUp, useSignUp } from "@clerk/nextjs";
 import { useEffect, useState, type ComponentProps } from "react";
-import { analyticsAllowed } from "@/lib/analytics-policy";
+import { privateAttributionEnvironmentAllowed } from "@/lib/private-attribution-environment";
 export function AttributedSignUp({
   localTest = false,
   ...props
@@ -12,8 +12,7 @@ export function AttributedSignUp({
   const [claim, setClaim] = useState<string | null>(null);
   const enabled =
     (process.env.NODE_ENV === "development" && localTest) ||
-    (process.env.NEXT_PUBLIC_PRIVATE_ATTRIBUTION_ENABLED === "true" &&
-      analyticsAllowed() &&
+    (privateAttributionEnvironmentAllowed() &&
       privateAttributionChoiceAllows());
   useEffect(() => {
     if (!enabled) return;

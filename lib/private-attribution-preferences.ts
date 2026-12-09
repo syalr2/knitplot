@@ -1,3 +1,4 @@
+import { sameAttributionOrigin } from "./private-attribution-origin";
 import { NextRequest, NextResponse } from "next/server";
 export function createPrivatePreferences(
   erase: (key: string) => Promise<boolean>,
@@ -18,7 +19,7 @@ export function createPrivatePreferences(
       );
     },
     async POST(req: NextRequest) {
-      if (req.headers.get("origin") !== req.nextUrl.origin)
+      if (!sameAttributionOrigin(req))
         return new NextResponse(null, { status: 403 });
       if (Number(req.headers.get("content-length") ?? 0) > 100)
         return new NextResponse(null, { status: 413 });
@@ -32,16 +33,18 @@ export function createPrivatePreferences(
       }
       if (typeof body?.disabled !== "boolean")
         return new NextResponse(null, { status: 400 });
-      const disabled = body.disabled || req.headers.get("dnt") === "1";
+      let disabled = body.disabled || req.headers.get("dnt") === "1";
+      const wasDisabled = req.cookies.get("__Host-kp-optout")?.value === "1";
       const key = req.cookies.get("__Host-kp-cohort")?.value;
       let pending = false;
-      if (disabled && key && /^[a-f0-9]{64}$/.test(key)) {
+      if ((disabled || wasDisabled) && key && /^[a-f0-9]{64}$/.test(key)) {
         try {
           pending = !(await erase(key));
         } catch {
           pending = true;
         }
       }
+      if (pending) disabled = true;
       const result = NextResponse.json(
         { disabled, erasurePending: pending },
         { headers: { "cache-control": "no-store" } },
@@ -53,7 +56,7 @@ export function createPrivatePreferences(
         path: "/",
         maxAge: disabled ? 31536000 : 0,
       });
-      if (!pending)
+      if (!pending && (disabled || wasDisabled))
         for (const name of ["__Host-kp-cohort", "__Host-kp-signup"])
           result.cookies.set(name, "", {
             httpOnly: true,

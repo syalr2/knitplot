@@ -1,7 +1,7 @@
 "use client";
 import { adSlotFromSearch } from "./private-attribution-slots";
 import { privateAttributionChoiceAllows } from "./private-attribution-choice";
-import { analyticsAllowed } from "./analytics-policy";
+import { privateAttributionEnvironmentAllowed } from "./private-attribution-environment";
 import { socialLinkFromSearch } from "./social-attribution";
 type Stage = "arrival" | "edit" | "download";
 export function createPrivateAttributionSender(
@@ -44,9 +44,7 @@ export function createPrivateAttributionSender(
 }
 const sender = createPrivateAttributionSender(
   () =>
-    process.env.NEXT_PUBLIC_PRIVATE_ATTRIBUTION_ENABLED === "true" &&
-    analyticsAllowed() &&
-    privateAttributionChoiceAllows(),
+    privateAttributionEnvironmentAllowed() && privateAttributionChoiceAllows(),
   (body) =>
     fetch("/api/attribution", {
       method: "POST",

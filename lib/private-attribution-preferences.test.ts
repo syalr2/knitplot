@@ -82,3 +82,40 @@ test("Do Not Track cannot be overridden by an allow request", async () => {
   );
   assert.equal((await current.json()).enforcedByDnt, true);
 });
+
+test("repeated allow preserves the fixed cohort; pending erasure must finish before opt-in", async () => {
+  let available = false,
+    calls = 0;
+  const p = createPrivatePreferences(async () => {
+    calls++;
+    return available;
+  });
+  const req = (off: boolean) =>
+    new NextRequest("https://knitplot.art/api/attribution/preferences", {
+      method: "POST",
+      headers: {
+        origin: "https://knitplot.art",
+        cookie: `__Host-kp-cohort=${"a".repeat(64)}${off ? "; __Host-kp-optout=1" : ""}`,
+      },
+      body: JSON.stringify({ disabled: false }),
+    });
+  const unchanged = await p.POST(req(false));
+  assert.equal(calls, 0);
+  assert.doesNotMatch(
+    unchanged.headers.get("set-cookie")!,
+    /__Host-kp-cohort=/,
+  );
+  const pending = await p.POST(req(true));
+  assert.deepEqual(await pending.json(), {
+    disabled: true,
+    erasurePending: true,
+  });
+  assert.doesNotMatch(pending.headers.get("set-cookie")!, /__Host-kp-cohort=/);
+  available = true;
+  const allowed = await p.POST(req(true));
+  assert.deepEqual(await allowed.json(), {
+    disabled: false,
+    erasurePending: false,
+  });
+  assert.match(allowed.headers.get("set-cookie")!, /__Host-kp-cohort=;/);
+});

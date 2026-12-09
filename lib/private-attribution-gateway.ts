@@ -1,3 +1,4 @@
+import { sameAttributionOrigin } from "./private-attribution-origin";
 import { approvedAdSlot } from "./private-attribution-slots";
 import { socialLinks } from "./social-attribution";
 import { NextRequest, NextResponse } from "next/server";
@@ -24,8 +25,8 @@ export function createAttributionGateway(options: {
         headers: { "cache-control": "no-store" },
       });
     if (!options.enabled()) return empty(404);
-    const origin = req.headers.get("origin");
-    if (origin !== req.nextUrl.origin) return empty(403);
+    const origin = req.headers.get("origin") ?? "";
+    if (!sameAttributionOrigin(req)) return empty(403);
     if (
       req.headers.get("dnt") === "1" ||
       req.cookies.get("__Host-kp-optout")?.value === "1"
