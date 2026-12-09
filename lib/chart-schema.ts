@@ -282,6 +282,30 @@ export const knitProgressSchema = z.object({
   section: z.number().int().min(0).max(39).optional(),
   viewSection: z.number().int().min(0).max(319).optional(),
   sectionColumns: z.number().int().min(25).max(200).optional(),
+  cableRepeat: z
+    .object({
+      startRow: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_CHART_ROWS - 1),
+      endRow: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_CHART_ROWS - 1),
+      startColumn: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_CHART_STITCHES - 1),
+      endColumn: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_CHART_STITCHES - 1),
+    })
+    .optional(),
   // Keep earlier workspace values readable; Knit Mode uses the new default.
   sockSectionRows: z.literal([...sockSectionSizes, 10, 15, 20]).optional(),
   shortRowNoteSeen: z.boolean().optional(),

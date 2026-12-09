@@ -1354,6 +1354,54 @@ test("Knit Mode splits a wide cable chart without splitting a cable", async ({
   );
 });
 
+test("Knit Mode can mark a cable repeat across sections without changing the stitch marker", async ({
+  page,
+}) => {
+  const doc = cloneDocument(defaultDocument);
+  doc.width = 97;
+  doc.cells = doc.cells.map(() => Array(doc.width).fill(doc.palette[0].id));
+  doc.stitchActions = createStitchActions(doc.width, doc.height);
+  doc.stitchActions[doc.height - 1][49] = "c6f";
+  const tab = newChartTab(doc, "cable-repeat");
+  await page.addInitScript(
+    ({ saved, key }) => {
+      if (!localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify(saved));
+    },
+    { saved: workspaceSave([tab], tab.id), key: STORAGE_KEY },
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Knit mode", exact: true }).click();
+  const knit = page.getByRole("dialog", { name: "Knit mode" });
+  await knit
+    .getByRole("combobox", { name: "Max columns per section" })
+    .selectOption("50");
+  const cells = knit.locator(".knit-mode-chart > g:first-child > rect");
+  const rowspan = (doc.height - 1) * 48;
+  await cells.nth(rowspan + 5).click();
+  await expect(knit.locator(".knit-current-step strong")).toHaveText("C6F");
+  const markRepeat = knit.getByRole("button", { name: "Mark pattern repeat" });
+  await expect(markRepeat).toBeVisible();
+  expect((await markRepeat.boundingBox())?.height).toBeLessThanOrEqual(36);
+  await markRepeat.click();
+  await cells.nth(rowspan + 7).click();
+  await expect(knit.getByText(/Select the opposite corner/)).toBeVisible();
+  await knit.getByRole("button", { name: "Next section" }).click();
+  await cells.nth(20).click();
+  await expect(knit.getByText("Pattern repeat marked in red.")).toBeVisible();
+  await expect(knit.getByText(/Rows 1–14 · Columns 21–57/)).toBeVisible();
+  await expect(knit.locator(".knit-cable-repeat-outline path")).toHaveCount(1);
+  await knit.getByRole("button", { name: "Go to marker" }).click();
+  await expect(knit.locator(".knit-cable-repeat-outline path")).toHaveCount(1);
+  await expect(knit.locator(".knit-current-step strong")).toHaveText("C6F");
+  await page.reload();
+  await page.getByRole("button", { name: "Knit mode", exact: true }).click();
+  await expect(knit.locator(".knit-cable-repeat-outline path")).toHaveCount(1);
+  await knit.getByRole("button", { name: "Clear repeat", exact: true }).click();
+  await expect(knit.locator(".knit-cable-repeat-outline path")).toHaveCount(0);
+  await expect(knit.locator(".knit-current-step strong")).toHaveText("C6F");
+});
+
 test("wide flat charts work balanced sections in row direction", async ({
   page,
 }) => {

@@ -5144,6 +5144,9 @@ select:focus {
 .knit-mode-chart-frame.can-pan .knit-mode-chart {
   cursor: grab;
 }
+.knit-mode-chart-frame[data-picking-repeat] .knit-mode-chart {
+  cursor: crosshair;
+}
 .knit-mode-chart-frame[data-dragging] .knit-mode-chart {
   cursor: grabbing;
 }
@@ -5154,6 +5157,15 @@ select:focus {
   stroke-linecap: round;
   stroke-linejoin: round;
   filter: drop-shadow(0 0 1px white);
+}
+.knit-cable-repeat-outline {
+  fill: none;
+  stroke: #a64c40;
+  stroke-width: 2px;
+  filter: drop-shadow(0 0 1px white);
+}
+.knit-cable-repeat-outline .repeat-first-corner {
+  stroke-dasharray: 2 2;
 }
 .knit-mode-row-dimmer {
   fill: rgba(244, 241, 233, 0.79);
@@ -5251,6 +5263,27 @@ select:focus {
   min-height: 28px;
   padding: 3px 7px;
   width: 64px;
+}
+.knit-repeat-controls {
+  display: grid;
+  gap: 5px;
+}
+.knit-repeat-controls > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.knit-repeat-controls button {
+  font-size: 12px;
+  line-height: 1.35;
+  min-height: 34px;
+  padding: 5px 8px;
+}
+.knit-repeat-controls small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
 }
 .knit-section-location {
   align-items: baseline;

@@ -37,6 +37,11 @@ import {
 } from "@/lib/sock-knit-sections";
 import { rowSequence, workedStepLabel } from "@/lib/knit-sequence";
 import { knitChartPages, knitRightToLeft } from "@/lib/knit-chart-pages";
+import {
+  cableRepeatBetween,
+  cableRepeatPath,
+  canMarkCableRepeat,
+} from "@/lib/knit-cable-repeat";
 import { useKnitChartPan } from "./use-knit-chart-pan";
 import {
   moveYokeKnitStep,
@@ -89,7 +94,8 @@ function majorRowBoundary(chartRow: number, height: number) {
 }
 
 function knitRegion(document: ChartDocument, shouldTrim: boolean) {
-  if (!shouldTrim) return { document, trimmed: false };
+  const untrimmed = { document, trimmed: false, left: 0, top: 0 };
+  if (!shouldTrim) return untrimmed;
   const backgroundId = document.palette[0]?.id;
   let minimumRow = document.height;
   let maximumRow = -1;
@@ -116,11 +122,10 @@ function knitRegion(document: ChartDocument, shouldTrim: boolean) {
   );
 
   if (maximumRow < minimumRow || maximumColumn < minimumColumn)
-    return { document, trimmed: false };
+    return untrimmed;
   const width = maximumColumn - minimumColumn + 1;
   const height = maximumRow - minimumRow + 1;
-  if (width === document.width && height === document.height)
-    return { document, trimmed: false };
+  if (width === document.width && height === document.height) return untrimmed;
   return {
     document: {
       ...document,
@@ -137,6 +142,8 @@ function knitRegion(document: ChartDocument, shouldTrim: boolean) {
         .map((chartRow) => chartRow.slice(minimumColumn, maximumColumn + 1)),
     },
     trimmed: true,
+    left: minimumColumn,
+    top: minimumRow,
   };
 }
 
@@ -154,6 +161,13 @@ export function KnitMode({
 }: Props) {
   const [keepScreenAwake, setKeepScreenAwake] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
+  const [repeatPick, setRepeatPick] = useState<{
+    first?: { row: number; column: number };
+  } | null>(null);
+  const canOutlineRepeat = useMemo(
+    () => canMarkCableRepeat(document),
+    [document],
+  );
   const chartFrame = useRef<HTMLDivElement>(null);
   const rowStart = useRef<SVGGElement>(null);
   const zoom = KNIT_ZOOM_LEVELS[zoomIndex];
@@ -275,6 +289,24 @@ export function KnitMode({
     ? sockSection.lastRound - sockSection.firstRound + 1
     : activeDocument.height;
   const chartRowOffset = activeDocument.height - visibleTopRound;
+  const repeatView = {
+    row: region.top + chartRowOffset,
+    column: region.left + (sectionChart?.start ?? 0),
+    width: activeDocument.width,
+    height: visibleHeight,
+  };
+  const savedRepeat = canOutlineRepeat ? progress.cableRepeat : undefined;
+  const repeatPath = savedRepeat
+    ? cableRepeatPath(savedRepeat, repeatView, aspect)
+    : "";
+  const repeatFirst = canOutlineRepeat ? repeatPick?.first : undefined;
+  const firstCornerPath = repeatFirst
+    ? cableRepeatPath(
+        cableRepeatBetween(repeatFirst, repeatFirst),
+        repeatView,
+        aspect,
+      )
+    : "";
   const visibleCells = activeDocument.cells.slice(
     chartRowOffset,
     chartRowOffset + visibleHeight,
@@ -514,8 +546,10 @@ export function KnitMode({
         window.document.querySelector("dialog.chart-shortcuts[open]")
       )
         return;
-      if (event.key === "Escape") onClose();
-      else if (
+      if (event.key === "Escape") {
+        if (canOutlineRepeat && repeatPick) setRepeatPick(null);
+        else onClose();
+      } else if (
         event.target instanceof HTMLElement &&
         (event.target.closest(
           "input, select, textarea, summary, [contenteditable=true]",
@@ -734,6 +768,9 @@ export function KnitMode({
           </div>
           <div
             className={`knit-mode-chart-frame${zoom > 100 ? " can-pan" : ""}`}
+            data-picking-repeat={
+              canOutlineRepeat && repeatPick ? true : undefined
+            }
             ref={chartFrame}
             {...pan}
           >
@@ -776,6 +813,25 @@ export function KnitMode({
                           palette.get(colorId),
                         )}
                         onClick={() => {
+                          if (canOutlineRepeat && repeatPick) {
+                            const corner = {
+                              row: repeatView.row + chartRowIndex,
+                              column: repeatView.column + columnIndex,
+                            };
+                            if (!repeatPick.first)
+                              setRepeatPick({ first: corner });
+                            else {
+                              onProgressChange({
+                                ...progress,
+                                cableRepeat: cableRepeatBetween(
+                                  repeatPick.first,
+                                  corner,
+                                ),
+                              });
+                              setRepeatPick(null);
+                            }
+                            return;
+                          }
                           if (action === "no-stitch") return;
                           const nextRow = visibleTopRound - chartRowIndex;
                           if (sectionChart) {
@@ -918,6 +974,20 @@ export function KnitMode({
                   />
                 ))}
               </g>
+              {repeatPath || firstCornerPath ? (
+                <g className="knit-cable-repeat-outline" pointerEvents="none">
+                  {repeatPath ? (
+                    <path d={repeatPath} vectorEffect="non-scaling-stroke" />
+                  ) : null}
+                  {firstCornerPath ? (
+                    <path
+                      className="repeat-first-corner"
+                      d={firstCornerPath}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  ) : null}
+                </g>
+              ) : null}
               {stitch > 0 && progress.markerStyle !== "none" ? (
                 <g
                   className={`knit-mode-stitch-marker ${progress.markerStyle}`}
@@ -1075,6 +1145,52 @@ export function KnitMode({
                 </span>
               )}
               {jumpControl}
+            </div>
+          ) : null}
+          {canOutlineRepeat ? (
+            <div
+              className="knit-repeat-controls"
+              role="group"
+              aria-label="Pattern repeat"
+            >
+              <div>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => setRepeatPick(repeatPick ? null : {})}
+                >
+                  {repeatPick
+                    ? "Cancel repeat selection"
+                    : savedRepeat
+                      ? "Change pattern repeat"
+                      : "Mark pattern repeat"}
+                </button>
+                {savedRepeat && !repeatPick ? (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() =>
+                      onProgressChange({ ...progress, cableRepeat: undefined })
+                    }
+                  >
+                    Clear repeat
+                  </button>
+                ) : null}
+              </div>
+              {repeatPick ? (
+                <small role="status">
+                  {repeatPick.first
+                    ? "Select the opposite corner of the repeat. You can switch sections if needed."
+                    : "Select the first corner of the repeat on the chart."}
+                </small>
+              ) : savedRepeat ? (
+                <small>
+                  Pattern repeat marked in red. Rows{" "}
+                  {document.height - savedRepeat.endRow}–
+                  {document.height - savedRepeat.startRow} · Columns{" "}
+                  {savedRepeat.startColumn + 1}–{savedRepeat.endColumn + 1}.
+                </small>
+              ) : null}
             </div>
           ) : null}
           <div className="knit-mode-options">
