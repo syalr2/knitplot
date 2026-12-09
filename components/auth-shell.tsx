@@ -100,7 +100,7 @@ export function AuthShell({ mode, children }: Props) {
             <h1>{signingUp ? "Start your first chart." : "Welcome back."}</h1>
             <p>
               {signingUp
-                ? "Save private charts to your account and use your optional AI connection from any computer."
+                ? "Save private charts to your account and pick up from any computer."
                 : "Your saved charts are waiting right where you left them."}
             </p>
           </header>
