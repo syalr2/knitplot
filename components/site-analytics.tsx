@@ -16,9 +16,9 @@ import {
 export function SiteAnalytics() {
   const pathname = usePathname();
   useEffect(() => {
+    recordPrivateArrival(window.location.search);
     if (!initializeSiteAnalytics()) return;
     recordSocialArrival(window.location.search, document.referrer);
-    recordPrivateArrival(window.location.search);
     recordSocialSignupEntry(pathname);
   }, [pathname]);
   return <Analytics beforeSend={beforeSendSiteAnalytics} />;
