@@ -6,11 +6,13 @@ import {
   calculateYokeTargets,
   convertYokeUnits,
   suggestYokeSchedule,
+  suggestYokeIncreasePlacement,
   parseIncreasePositions,
   yokeRoundCounts,
   type YokeMeasurements,
   type IncreaseEvent,
   type YokePlan,
+  type YokeIncreasePlacement,
 } from "@/lib/yoke-plan";
 import { YokeScheduleEditor, scheduleDrafts } from "./yoke-schedule-editor";
 import {
@@ -61,6 +63,9 @@ export function YokePlanner({
   const [schedule, setSchedule] = useState(scheduleDrafts(events));
   const [increaseRounds, setIncreaseRounds] = useState(String(events.length));
   const [automatic, setAutomatic] = useState(true);
+  const [placement, setPlacement] = useState<YokeIncreasePlacement>(
+    measurements.increasePlacement ?? "spread",
+  );
   const [error, setError] = useState("");
   const [roundingAccepted, setRoundingAccepted] = useState(false);
   const source = JSON.stringify({
@@ -69,6 +74,7 @@ export function YokePlanner({
     mode,
     automatic,
     increaseRounds,
+    placement,
   });
   const candidate = useMemo(
     () =>
@@ -91,7 +97,10 @@ export function YokePlanner({
   function calculate(event: FormEvent) {
     event.preventDefault();
     try {
-      const next = read(values, unit, mode);
+      const next = {
+        ...read(values, unit, mode),
+        ...(placement === "edges" ? { increasePlacement: placement } : {}),
+      };
       const targets = calculateYokeTargets(next);
       const requested = Number(increaseRounds);
       const maximum = Math.min(
@@ -113,6 +122,7 @@ export function YokePlanner({
           targets,
           next.repeats,
           automatic ? undefined : requested,
+          placement,
         ),
       );
       setCandidate({ measurements: next, targets, source });
@@ -132,11 +142,20 @@ export function YokePlanner({
     if (!candidate || dirty || (rounding?.changes.length && !roundingAccepted))
       return;
     try {
-      const nextEvents = schedule.map((event) => ({
+      const nextEvents = schedule.map((event, index) => ({
         round: Number(event.round),
         count: Number(event.count),
         stitch: event.stitch,
-        ...parseIncreasePositions(event.positions, event.stitch),
+        ...(!event.positions.trim() && placement === "edges"
+          ? suggestYokeIncreasePlacement(
+              (index
+                ? Number(schedule[index - 1].count)
+                : candidate.targets.neck) / candidate.measurements.repeats,
+              Number(event.count) / candidate.measurements.repeats,
+              placement,
+              index,
+            )
+          : parseIncreasePositions(event.positions, event.stitch)),
       }));
       yokeRoundCounts(
         candidate.targets,
@@ -256,6 +275,25 @@ export function YokePlanner({
             ))}
           </div>
           <label>
+            Increase placement
+            <select
+              value={placement}
+              onChange={(event) =>
+                setPlacement(
+                  event.target.value === "edges" ? "edges" : "spread",
+                )
+              }
+            >
+              <option value="spread">Spread through repeat</option>
+              <option value="edges">At repeat edges (wedge)</option>
+            </select>
+            <small>
+              {placement === "edges"
+                ? "Keeps the centre clearer for drawing. Automatic uses smaller steps where possible; grouped increases can reach into the repeat."
+                : "Places increases across each repeat."}
+            </small>
+          </label>
+          <label>
             Increase scheduling
             <select
               value={automatic ? "automatic" : "grouped"}
@@ -356,6 +394,7 @@ export function YokePlanner({
             onChange={setSchedule}
             neck={candidate.targets.neck}
             repeats={candidate.measurements.repeats}
+            placement={candidate.measurements.increasePlacement}
           />
           <p>
             {candidate.targets.shortRowPairs
@@ -364,7 +403,7 @@ export function YokePlanner({
           </p>
           {dirty ? (
             <p>
-              Measurements changed. Calculate targets again before applying.
+              Plan settings changed. Calculate targets again before applying.
             </p>
           ) : null}
           <button

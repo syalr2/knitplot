@@ -1,11 +1,27 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  knitTextures,
+  knitTextureLabels,
+  type KnitTexture,
+} from "@/lib/yarn-material";
 
 const levels = [100, 125, 150, 175, 200, 225, 250];
 
+export type PreviewTextureChoice = {
+  value: KnitTexture;
+  onChange: (texture: KnitTexture) => void;
+};
+
 /** Magnify the existing preview without changing the rendering or export. */
-export function PreviewZoom({ children }: { children: ReactNode }) {
+export function PreviewZoom({
+  children,
+  texture,
+}: {
+  children: ReactNode;
+  texture?: PreviewTextureChoice;
+}) {
   const frame = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -71,6 +87,24 @@ export function PreviewZoom({ children }: { children: ReactNode }) {
   return (
     <div ref={frame} className="preview-zoom">
       <div className="preview-zoom-bar">
+        {texture && (
+          <label className="preview-texture">
+            Yarn
+            <select
+              aria-label="Yarn texture"
+              value={texture.value}
+              onChange={(event) =>
+                texture.onChange(event.currentTarget.value as KnitTexture)
+              }
+            >
+              {knitTextures.map((material) => (
+                <option key={material} value={material}>
+                  {knitTextureLabels[material]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div
           className="zoom-controls"
           role="group"

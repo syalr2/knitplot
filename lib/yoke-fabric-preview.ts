@@ -196,6 +196,7 @@ export function yokeFabric(
         [seed],
         seed,
       );
+      node.yarnColumn = -1;
       if (show(col, neckLayout)) visible.add(node.id);
     });
     closeCourse(rows[count - 1 + depth], plan.neck);
@@ -206,6 +207,13 @@ export function yokeFabric(
     const operations = new Map(
       round.operations.flat().map((op) => [op.id, op]),
     );
+    const addresses = project.program
+      ? new Map(
+          program.rounds[r].flatMap((section, repeat) =>
+            section.map((op, index) => [op.id, repeat * 256 + index] as const),
+          ),
+        )
+      : undefined;
     const slots = surface.rows[r];
     const layout = order(surface.widths[r]);
     const ordered = [...slots.slice(layout.cut), ...slots.slice(0, layout.cut)];
@@ -230,6 +238,8 @@ export function yokeFabric(
         isBar ? [op.left, op.right] : op.inputs,
         slot.gap ? undefined : loops[slot.loop].id,
       );
+      if (addresses) node.yarnOperation = addresses.get(op.id);
+      else node.yarnColumn = slot.loop;
       if (show((packed + layout.cut) % slots.length, layout))
         visible.add(node.id);
     });

@@ -19,9 +19,65 @@ import {
   makeSwatchReliefSource,
 } from "./knit-preview";
 import { stitchReliefIndex } from "@/lib/stitch-relief";
+import {
+  loadKnitTextureCanvas,
+  loadOriginalKnitTexture,
+} from "@/lib/browser-knit-texture";
+import { defaultKnitTexture, type KnitTexture } from "@/lib/yarn-material";
+import { previewDamage, saveStitchBounds } from "@/lib/preview-damage";
+import {
+  yokePreviewYarn,
+  sameYokePreviewGeometry,
+} from "@/lib/preview-freshness";
+
+type ReliefBuilder = typeof makeReliefSource;
+const initialLoadingDelay = 500;
+
+function yieldPreview() {
+  return new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      port2.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+const reliefSources = new WeakMap<
+  ReliefBuilder,
+  Map<KnitTexture | "original", Promise<ReturnType<ReliefBuilder>>>
+>();
+
+function loadRelief(build: ReliefBuilder, texture: KnitTexture | "original") {
+  let sources = reliefSources.get(build);
+  if (!sources) {
+    sources = new Map();
+    reliefSources.set(build, sources);
+  }
+  let source = sources.get(texture);
+  if (!source) {
+    source = (
+      texture === "original"
+        ? loadOriginalKnitTexture()
+        : loadKnitTextureCanvas(texture)
+    )
+      .then((image) => ({
+        ...build(image),
+        material: texture === "original" ? undefined : texture,
+      }))
+      .catch((error) => {
+        sources.delete(texture);
+        throw error;
+      });
+    sources.set(texture, source);
+  }
+  return source;
+}
 
 type Props = {
   document: ChartDocument;
+  texture?: KnitTexture;
   repeatX?: number;
   repeatY?: number;
   mirrored?: boolean;
@@ -89,14 +145,39 @@ function RenderedKnitPreview({
   stitchSize,
   yokeView,
   yokeRepeat,
-  buildRelief = isYokeSweaterView(yokeView)
-    ? makeReliefSource
-    : makeSwatchReliefSource,
+  texture,
+  buildRelief: overrideRelief,
 }: Props) {
+  const buildRelief =
+    overrideRelief ??
+    (isYokeSweaterView(yokeView) ? makeReliefSource : makeSwatchReliefSource);
+  const reliefTexture =
+    texture ?? (overrideRelief ? "original" : defaultKnitTexture);
   const internalRef = useRef<HTMLCanvasElement>(null),
     ref = canvasRef ?? internalRef;
-  const [status, setStatus] = useState("Rendering…");
+  const [status, setStatus] = useState("");
   const [failed, setFailed] = useState(false);
+  const hasFrame = useRef(false);
+  const stitchCache = useRef<{
+    source: ReturnType<ReliefBuilder>;
+    sprites: Parameters<typeof makeStitchSprite>[6];
+    masks: Parameters<typeof makeStitchSprite>[7];
+  } | null>(null);
+  const plannedLayout = useRef<{
+    view: YokePreviewView | undefined;
+    repeat: number | undefined;
+    fabric: ConnectedFabric;
+  } | null>(null);
+  const painted = useRef<{
+    source: ReturnType<ReliefBuilder>;
+    fabric: ConnectedFabric;
+    document: ChartDocument;
+    key: string;
+    bounds: Float32Array;
+    canvas: HTMLCanvasElement;
+    target: HTMLCanvasElement;
+  } | null>(null);
+  const scratch = useRef<HTMLCanvasElement | null>(null);
   const yokeFrames = useRef<{
     document: ChartDocument;
     buildRelief: typeof makeReliefSource;
@@ -127,8 +208,9 @@ function RenderedKnitPreview({
       context.drawImage(canvas, 0, 0);
       context.resetTransform();
       target.dataset.previewState = "ready";
+      hasFrame.current = true;
     }
-    const key = `${yokeView}:${yokeRepeat}:${stitchSize}:${repeatX}:${down}:${reflect}:${window.devicePixelRatio}`;
+    const key = `${reliefTexture}:${yokeView}:${yokeRepeat}:${stitchSize}:${repeatX}:${down}:${reflect}:${window.devicePixelRatio}`;
     if (
       yokeView &&
       (yokeFrames.current?.document !== document ||
@@ -141,29 +223,51 @@ function RenderedKnitPreview({
       frames.delete(key);
       frames.set(key, cached);
       display(cached.canvas, cached.width, cached.height);
+      if (painted.current?.canvas !== cached.canvas) painted.current = null;
       setStatus("");
       setFailed(false);
       return;
     }
     const controller = new AbortController();
     let cancelled = false;
-    setStatus("Rendering…");
+    const loadingTimer =
+      !hasFrame.current && !thumbnail
+        ? window.setTimeout(() => setStatus("Rendering…"), initialLoadingDelay)
+        : undefined;
     setFailed(false);
     if (ref.current) ref.current.dataset.previewState = "rendering";
-    const image = new Image();
-    image.onload = async () => {
-      if (cancelled || !ref.current) return;
-      try {
-        const fabric = await requestPreviewLayout(
-          document,
-          repeatX,
-          reflect,
-          controller.signal,
-          yokeView,
-          yokeRepeat,
-        );
+    const stored = plannedLayout.current;
+    const planarYoke = document.yoke && !isYokeSweaterView(yokeView);
+    const layout =
+      stored &&
+      planarYoke &&
+      stored.view === yokeView &&
+      stored.repeat === yokeRepeat &&
+      sameYokePreviewGeometry(stored.fabric.document, document)
+        ? stored.fabric
+        : requestPreviewLayout(
+            document,
+            repeatX,
+            reflect,
+            controller.signal,
+            yokeView,
+            yokeRepeat,
+          );
+    void Promise.all([
+      loadRelief(buildRelief, reliefTexture).catch(() => {
+        throw new Error("Could not load the photographic yarn texture.");
+      }),
+      layout,
+    ])
+      .then(async ([source, fabric]) => {
         if (cancelled || !ref.current) return;
-        const source = buildRelief(image);
+        if (planarYoke && fabric.loops.length <= 100_000)
+          plannedLayout.current = {
+            view: yokeView,
+            repeat: yokeRepeat,
+            fabric,
+          };
+        else plannedLayout.current = null;
         const unit =
           stitchSize === undefined
             ? Math.max(
@@ -197,18 +301,80 @@ function RenderedKnitPreview({
         );
         // Paint a staging canvas, then commit atomically. Cancelling a refresh
         // must not leave half a swatch in the visible preview or PNG export.
-        const canvas = window.document.createElement("canvas"),
-          ctx = canvas.getContext("2d")!;
-        canvas.width = Math.max(1, Math.round(width * scale));
-        canvas.height = Math.max(1, Math.round(height * scale));
+        const bitmapWidth = Math.max(1, Math.round(width * scale));
+        const bitmapHeight = Math.max(1, Math.round(height * scale));
+        const previous = painted.current;
+        const canPatch =
+          planarYoke && down === 1 && fabric.loops.length <= 100_000;
+        let damage: ReturnType<typeof previewDamage> | undefined;
+        let bounds: Float32Array | undefined;
+        if (
+          canPatch &&
+          previous?.fabric === fabric &&
+          previous.source === source &&
+          previous.key === key &&
+          previous.target === ref.current &&
+          previous.canvas.width === bitmapWidth &&
+          previous.canvas.height === bitmapHeight
+        ) {
+          const changes = previewDamage(
+            bitmapWidth,
+            bitmapHeight,
+            previous.bounds,
+          );
+          for (const row of fabric.rows)
+            for (const node of row)
+              if (
+                yokePreviewYarn(previous.document, node) !==
+                yokePreviewYarn(document, node)
+              )
+                changes.add(node.id);
+          if (changes.usePartial) {
+            damage = changes;
+            bounds = previous.bounds;
+          }
+        }
+        // A small brush update completes without yielding. Reuse its scratch
+        // buffer, and touch only its tiles in the backing and visible canvases.
+        const smallPatch = damage?.small === true;
+        const canvas = smallPatch
+          ? (scratch.current ??= window.document.createElement("canvas"))
+          : window.document.createElement("canvas");
+        if (canvas.width !== bitmapWidth) canvas.width = bitmapWidth;
+        if (canvas.height !== bitmapHeight) canvas.height = bitmapHeight;
+        const ctx = canvas.getContext("2d")!;
+        if (damage) {
+          ctx.save();
+          damage.clip(ctx);
+        }
+        if (canPatch && !bounds)
+          bounds = new Float32Array(fabric.loops.length * 4);
         ctx.scale(scale, scale);
         ctx.fillStyle = "white";
         ctx.fillRect(0, 0, width, height);
         if (isYokeSweaterView(yokeView))
           paintSweaterBacking(ctx, fabric, unit, bleed, rowHeight);
         const palette = new Map(document.palette.map((c) => [c.id, c.hex]));
-        const sprites = new Map(),
-          masks = new Map();
+        if (stitchCache.current?.source !== source)
+          stitchCache.current = {
+            source,
+            sprites: new Map(),
+            masks: new Map(),
+          };
+        const { sprites, masks } = stitchCache.current;
+        // Composite loose fibres after all the knit loops; otherwise the next
+        // loop in paint order cuts the hair off at the edge of its own stitch.
+        const flyaways: [
+          HTMLCanvasElement,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+          number,
+        ][] = [];
         const rowDistance = (a: ConnectedLoop, b: ConnectedLoop) =>
           document.yoke ? Math.abs(a.packed - b.packed) : Math.abs(a.x - b.x);
         let lastYield = performance.now();
@@ -223,15 +389,17 @@ function RenderedKnitPreview({
               ...row.filter((n) => !special.includes(n)),
               ...special,
             ]) {
-              if (performance.now() - lastYield > 10) {
+              if (damage && !damage.touches(node.id)) continue;
+              if (!smallPatch && performance.now() - lastYield > 10) {
                 // Yield between short drawing batches, including on browsers
                 // where sprite generation is expensive. A chart switch/refresh
                 // can abort here without committing the unfinished canvas.
-                await new Promise<void>((resolve) => setTimeout(resolve, 0));
+                await yieldPreview();
                 if (cancelled) return;
                 lastYield = performance.now();
               }
               const hex =
+                (planarYoke ? yokePreviewYarn(document, node) : undefined) ??
                 node.yarn ??
                 palette.get(fabric.document.cells[r]?.[node.column]) ??
                 document.palette[0]?.hex ??
@@ -269,13 +437,14 @@ function RenderedKnitPreview({
                     : 1);
               const span = Math.round(node.span * widthScale * 16) / 16,
                 renderWidth = unit * span;
+              const cos = Math.cos(node.angle),
+                sin = Math.sin(node.angle);
               const offsets = node.parents
                 .map((id) => {
                   const parent = fabric.loops[id];
                   return (
                     Math.round(
-                      (((parent.x - node.x) * Math.cos(node.angle) +
-                        (parent.y - node.y) * Math.sin(node.angle)) /
+                      (((parent.x - node.x) * cos + (parent.y - node.y) * sin) /
                         span) *
                         16,
                     ) / 16
@@ -327,29 +496,89 @@ function RenderedKnitPreview({
                     ? rowHeight * 0.08
                     : 0);
               const localY = node.y - fabric.minY;
-              ctx.save();
-              ctx.translate(
-                bleed + (node.x - fabric.minX) * unit,
+              const x = bleed + (node.x - fabric.minX) * unit;
+              const y =
                 bleed +
-                  (tile * verticalPitch +
-                    (verticalMirror ? fabric.height - localY : localY)) *
-                    unit,
+                (tile * verticalPitch +
+                  (verticalMirror ? fabric.height - localY : localY)) *
+                  unit;
+              const left = -renderWidth / 2 - sprite.margin;
+              const top = -rowHeight / 2 + verticalOffset - sprite.margin;
+              if (bounds && !damage) {
+                const radius = Math.hypot(
+                  Math.max(Math.abs(left), Math.abs(left + sprite.width)),
+                  Math.max(Math.abs(top), Math.abs(top + sprite.height)),
+                );
+                // A conservative circle covers rotation, reflection and any
+                // antialiasing at the sprite edge, regardless of yarn colour.
+                saveStitchBounds(
+                  bounds,
+                  node.id,
+                  x * scale,
+                  y * scale,
+                  radius * scale + 2,
+                );
+              }
+              const sx = mirror ? -scale : scale;
+              const turn = verticalMirror ? -sin : sin;
+              ctx.setTransform(
+                cos * sx,
+                turn * sx,
+                -turn * scale,
+                cos * scale,
+                x * scale,
+                y * scale,
               );
-              ctx.rotate(verticalMirror ? -node.angle : node.angle);
-              if (mirror) ctx.scale(-1, 1);
-              ctx.drawImage(
-                sprite.canvas,
-                -renderWidth / 2 - sprite.margin,
-                -rowHeight / 2 + verticalOffset - sprite.margin,
-              );
-              ctx.restore();
+              ctx.drawImage(sprite.canvas, left, top);
+              if (sprite.fibres)
+                flyaways.push([
+                  sprite.fibres,
+                  left,
+                  top,
+                  cos * sx,
+                  turn * sx,
+                  -turn * scale,
+                  cos * scale,
+                  x * scale,
+                  y * scale,
+                ]);
             }
           }
-        if (cancelled || !ref.current) return;
-        display(canvas, width, height);
+        for (const [fibres, left, top, a, b, c, d, x, y] of flyaways) {
+          ctx.setTransform(a, b, c, d, x, y);
+          ctx.drawImage(fibres, left, top);
+          if (!smallPatch && performance.now() - lastYield > 20) {
+            await yieldPreview();
+            if (cancelled) return;
+            lastYield = performance.now();
+          }
+        }
+        if (damage) ctx.restore();
+        const target = ref.current;
+        if (cancelled || !target) return;
+        if (loadingTimer !== undefined) window.clearTimeout(loadingTimer);
+        let backing = canvas;
+        if (damage && previous && target === previous.target) {
+          const back = previous.canvas.getContext("2d");
+          const front = target.getContext("2d");
+          if (!back || !front) throw new Error("Canvas is unavailable.");
+          damage.copy(canvas, back);
+          damage.copy(
+            canvas,
+            front,
+            !!yokeView && !isYokeSweaterView(yokeView),
+          );
+          backing = previous.canvas;
+          target.dataset.previewState = "ready";
+        } else {
+          display(canvas, width, height);
+        }
+        painted.current = bounds
+          ? { source, fabric, document, key, bounds, canvas: backing, target }
+          : null;
         if (frames) {
           // Bound backing-store memory even when browsing many repeats.
-          frames.set(key, { canvas, width, height });
+          frames.set(key, { canvas: backing, width, height });
           let pixels = [...frames.values()].reduce(
             (sum, frame) => sum + frame.canvas.width * frame.canvas.height,
             0,
@@ -375,8 +604,12 @@ function RenderedKnitPreview({
             .filter(Boolean)
             .join(" "),
         );
-      } catch (error) {
+      })
+      .catch((error) => {
         if (cancelled) return;
+        if (loadingTimer !== undefined) window.clearTimeout(loadingTimer);
+        scratch.current = null;
+        painted.current = null;
         if (ref.current) ref.current.dataset.previewState = "error";
         setFailed(true);
         setStatus(
@@ -384,21 +617,11 @@ function RenderedKnitPreview({
             ? error.message
             : "Could not render the knitted preview.",
         );
-      }
-    };
-    image.onerror = () => {
-      if (!cancelled) {
-        if (ref.current) ref.current.dataset.previewState = "error";
-        setFailed(true);
-        setStatus("Could not load the photographic yarn texture.");
-      }
-    };
-    image.src = "/textures/merino-relief.png";
+      });
     return () => {
       cancelled = true;
+      if (loadingTimer !== undefined) window.clearTimeout(loadingTimer);
       controller.abort();
-      image.onload = null;
-      image.onerror = null;
     };
   }, [
     document,
@@ -410,6 +633,7 @@ function RenderedKnitPreview({
     yokeView,
     yokeRepeat,
     buildRelief,
+    reliefTexture,
     thumbnail,
   ]);
   return (

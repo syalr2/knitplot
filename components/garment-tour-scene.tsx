@@ -108,7 +108,6 @@ export function GarmentTourScene({
                 <GarmentKnitPreview
                   chart={chart}
                   canvasRef={canvasRef}
-                  stale={false}
                   onRefresh={noChange}
                 />
               </div>

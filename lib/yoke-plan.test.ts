@@ -5,6 +5,8 @@ import {
   defaultYokeMeasurements as defaults,
   convertYokeUnits,
   suggestYokeSchedule,
+  suggestYokeIncreasePlacement,
+  increasePositions,
   yokeRoundCounts,
 } from "./yoke-plan";
 import {
@@ -13,9 +15,87 @@ import {
   yokeProjectSchema,
 } from "./yoke-project";
 import { yokeGeometry, yokeCellAt, type YokeView } from "./yoke-layout";
+import { yokeChart } from "./yoke-chart";
+import { yokeKnitModel, yokeKnitSection } from "./yoke-knit";
 
 const plan = calculateYokeTargets(defaults);
 const events = suggestYokeSchedule(plan, defaults.repeats);
+test("automatic repeat-edge shaping gives a contiguous wedge and real M1 instructions", () => {
+  const repeats = defaults.repeats;
+  const edgeEvents = suggestYokeSchedule(plan, repeats, undefined, "edges");
+  const project = yokeProjectSchema.parse(
+    createYokeProject({ ...defaults, increasePlacement: "edges" }, edgeEvents),
+  );
+  const chart = yokeChart(project);
+  const model = yokeKnitModel(project);
+  const instructions = yokeKnitSection(project, model, 0);
+  assert.equal(project.measurements.increasePlacement, "edges");
+  assert.deepEqual(
+    suggestYokeSchedule(plan, repeats, undefined, "spread"),
+    events,
+  );
+  assert.equal(edgeEvents.length, (plan.end - plan.neck) / repeats);
+  let before = plan.neck / repeats;
+  for (const [index, event] of edgeEvents.entries()) {
+    const after = event.count / repeats;
+    const left = index % 2 === 0;
+    assert.equal(after, before + 1);
+    assert.deepEqual(increasePositions(event, before, repeats), [
+      left ? 0 : after - 1,
+    ]);
+    assert.equal(model.rounds[event.round - 1].change, repeats);
+    assert.deepEqual(
+      instructions.rows[event.round - 1].steps
+        .filter((step) => step.action !== "knit")
+        .map((step) => step.action),
+      [left ? "m1l" : "m1r"],
+    );
+    before = after;
+  }
+  for (const columns of chart.maps)
+    assert.equal(columns.at(-1)! - columns[0] + 1, columns.length);
+  assert.equal(model.rounds.at(-1)?.endingStitches, plan.end);
+});
+
+test("edge placements use distinct bars, even when a round doubles the stitch count", () => {
+  for (let before = 2; before < 200; before++)
+    for (let after = before + 1; after <= Math.min(before * 2, 200); after++)
+      for (const parity of [0, 1]) {
+        const event = {
+          round: 2,
+          count: after * 2,
+          ...suggestYokeIncreasePlacement(before, after, "edges", parity),
+        };
+        assert.deepEqual(increasePositions(event, before, 2), event.placements);
+        assert.equal(event.directions?.length, after - before);
+        assert.equal(
+          event.placements?.[parity ? after - before - 1 : 0],
+          parity ? after - 1 : 0,
+        );
+      }
+});
+
+test("edge scheduling keeps shoulder checkpoints and respects custom groups and shallow plans", () => {
+  const repeats = defaults.repeats;
+  const shoulder = { count: 168, round: 10 };
+  const withShoulder = { ...plan, shoulder };
+  for (const [target, requested] of [
+    [withShoulder, undefined],
+    [withShoulder, 5],
+    [calculateYokeTargets({ ...defaults, depth: 1.8 }), undefined],
+  ] as const) {
+    const suggested = suggestYokeSchedule(target, repeats, requested, "edges");
+    const counts = yokeRoundCounts(target, repeats, suggested);
+    assert.equal(
+      suggested.length,
+      requested ??
+        Math.min(target.rounds - 1, (target.end - target.neck) / repeats),
+    );
+    assert.equal(counts.at(-1), target.end);
+    if (target.shoulder)
+      assert.equal(counts[shoulder.round - 1], shoulder.count);
+  }
+});
 test("underarms are counted twice in the body and once in each sleeve", () => {
   const target = calculateYokeTargets({
     ...defaults,

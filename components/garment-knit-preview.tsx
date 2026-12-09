@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import type { ChartDocument } from "@/lib/chart";
 import {
   garmentChartLayout,
@@ -8,44 +14,32 @@ import {
   sockPartRows,
 } from "@/lib/garment-studio";
 import { renderGarmentPhoto } from "@/lib/garment-photo";
+import { requestStillPreview } from "@/lib/still-preview-request";
 import { hatCameraTilt } from "@/lib/hat-projection";
 import { ConnectedKnitPreview } from "./connected-knit-preview";
 import { useHatPreviewWorker } from "./use-hat-preview-worker";
-import { PreviewZoom } from "./preview-zoom";
+import { PreviewZoom, type PreviewTextureChoice } from "./preview-zoom";
+import { loadKnitTexturePixels } from "@/lib/browser-knit-texture";
+import { defaultKnitTexture } from "@/lib/yarn-material";
 
-let texture: Promise<ImageData> | undefined;
-export function loadGarmentTexture() {
-  texture ??= new Promise<ImageData>((resolve, reject) => {
-    const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const context = canvas.getContext("2d");
-      if (!context) return reject(new Error("Canvas is unavailable."));
-      context.drawImage(image, 0, 0);
-      resolve(context.getImageData(0, 0, canvas.width, canvas.height));
-    };
-    image.onerror = () => reject(new Error("Could not load the yarn texture."));
-    image.src = "/textures/merino-relief.png";
-  }).catch((error) => {
-    texture = undefined;
-    throw error;
-  });
-  return texture;
-}
+export const loadGarmentTexture = loadKnitTexturePixels;
 
 export function GarmentKnitPreview({
   chart,
   canvasRef,
-  stale,
   onRefresh,
+  texture,
 }: {
   chart: ChartDocument;
   canvasRef: RefObject<HTMLCanvasElement | null>;
-  stale: boolean;
   onRefresh: () => void;
+  texture?: PreviewTextureChoice;
 }) {
+  const material = texture?.value ?? defaultKnitTexture;
+  const loadRelief = useCallback(
+    () => loadGarmentTexture(material),
+    [material],
+  );
   const [requestedView, setView] = useState<
     "repeat" | "garment" | "foot" | "crown"
   >("garment");
@@ -76,54 +70,83 @@ export function GarmentKnitPreview({
     canvasRef,
     chart,
     foldedBrim,
-    loadGarmentTexture,
+    loadRelief,
     { angle: (angle * Math.PI) / 180, tilt, interactive: orbiting },
   );
   useEffect(() => {
     if (useWorker || (view !== "garment" && view !== "crown") || !valid) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    let inactive = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let request = 0;
-    void loadGarmentTexture().then(
-      (relief) => {
-        if (inactive) return;
-        request = requestAnimationFrame(() => {
-          if (inactive) return;
-          try {
-            const context = canvas.getContext("2d", {
-              willReadFrequently: true,
-            });
-            if (!context) throw new Error("Canvas is unavailable.");
-            // Keep the full bitmap if workers are unavailable.
-            if (hat && canvas.width !== 672) {
-              canvas.width = 672;
-              canvas.height = 648;
-            }
-            renderGarmentPhoto(
-              context,
-              relief,
-              chart,
-              (angle * Math.PI) / 180,
-              foldedBrim,
-              "side",
-              hat ? tilt : undefined,
-              hat && orbiting,
+    canvas.dataset.previewState = "rendering";
+    function fail(message: string) {
+      if (signal.aborted || !canvas) return;
+      canvas.dataset.previewState = "error";
+      setError(message);
+    }
+    void loadRelief()
+      .then(
+        async (relief) => {
+          if (signal.aborted) return;
+          if (!hat) {
+            const image = await requestStillPreview(
+              {
+                kind: "sock",
+                chart,
+                relief,
+                width: canvas.width,
+                height: canvas.height,
+              },
+              signal,
             );
-            canvas.dataset.previewState = "ready";
-            setError("");
-          } catch {
-            canvas.dataset.previewState = "error";
-            setError("The garment preview could not render.");
+            if (signal.aborted) return;
+            if (image) {
+              const context = canvas.getContext("2d");
+              if (!context) throw new Error("Canvas is unavailable.");
+              context.putImageData(image, 0, 0);
+              canvas.dataset.previewState = "ready";
+              setError("");
+              return;
+            }
           }
-        });
-      },
-      () => {
-        if (!inactive) setError("Could not load the yarn texture.");
-      },
-    );
+          request = requestAnimationFrame(() => {
+            if (signal.aborted) return;
+            try {
+              const context = canvas.getContext("2d", {
+                willReadFrequently: true,
+              });
+              if (!context) throw new Error("Canvas is unavailable.");
+              // Keep the full bitmap if workers are unavailable.
+              if (hat && canvas.width !== 672) {
+                canvas.width = 672;
+                canvas.height = 648;
+              }
+              renderGarmentPhoto(
+                context,
+                relief,
+                chart,
+                (angle * Math.PI) / 180,
+                foldedBrim,
+                "side",
+                hat ? tilt : undefined,
+                hat && orbiting,
+              );
+              canvas.dataset.previewState = "ready";
+              setError("");
+            } catch {
+              fail("The garment preview could not render.");
+            }
+          });
+        },
+        () => {
+          fail("Could not load the yarn texture.");
+        },
+      )
+      .catch(() => fail("The garment preview could not render."));
     return () => {
-      inactive = true;
+      controller.abort();
       cancelAnimationFrame(request);
     };
   }, [
@@ -132,6 +155,7 @@ export function GarmentKnitPreview({
     chart,
     foldedBrim,
     hat,
+    loadRelief,
     orbiting,
     tilt,
     useWorker,
@@ -197,21 +221,17 @@ export function GarmentKnitPreview({
           </button>
         </div>
       </div>
-      {stale && (
-        <p className="preview-stale-note" role="status">
-          Preview needs a refresh.
-        </p>
-      )}
       {!valid && !swatchView ? (
         <p role="status">
           These chart dimensions do not match the garment stitch count or brim.
         </p>
       ) : (
-        <PreviewZoom>
+        <PreviewZoom texture={texture}>
           {swatchView ? (
             <ConnectedKnitPreview
               document={sockChartPart(chart, view === "foot" ? "foot" : "leg")}
               canvasRef={canvasRef}
+              texture={material}
               showDiagnostics={false}
             />
           ) : (

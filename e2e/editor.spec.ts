@@ -203,14 +203,12 @@ test("colour picks and gauge or plan changes can be undone and redone across cha
       await expect(size).toHaveCount(0);
       await undo.click();
       await expect(size).toBeVisible();
-      await expect(page.getByText("Preview needs a refresh.")).toHaveCount(0);
       await redo.click();
       await editPlan.click();
       await expect(plan.getByLabel("Leg rounds below cuff")).toHaveValue("64");
       await expect(plan.getByLabel("Stitches per 10 cm")).toHaveValue("30");
       await plan.getByRole("button", { name: "Cancel" }).click();
 
-      // Changing the heel updates the live sock without refreshing other edits.
       await page.getByLabel("Change colour 2", { exact: true }).fill("#bc98aa");
       const heel = page.getByRole("combobox", { name: "Heel yarn" });
       const originalHeel = await heel.inputValue();
@@ -221,10 +219,8 @@ test("colour picks and gauge or plan changes can be undone and redone across cha
       await expect(heel.locator("option:checked")).toHaveText("#5577AA");
       await undo.click();
       await expect(heel).toHaveValue(originalHeel);
-      await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
       await redo.click();
       await expect(heel.locator("option:checked")).toHaveText("#5577AA");
-      await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
     } else if (document.garment?.kind === "hat") {
       const editPlan = page.getByRole("button", { name: "Edit hat plan" });
       const plan = page.getByRole("dialog", { name: "Edit hat plan" });
@@ -1601,10 +1597,8 @@ test("supported stitch symbols still make knitted previews and undo restores pre
   await page.goto("/");
   const add = page.getByRole("button", { name: "+ Add stitch", exact: true });
   const canvas = page.locator("details.preview canvas.preview-canvas");
-  const refresh = page.getByRole("button", {
-    name: "Refresh preview",
-    exact: true,
-  });
+  const image = () =>
+    canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
   const unsupported = page.getByText(/Knitted previews don’t support/);
   const cells = page.locator(".chart-svg > g:first-child > rect");
   const width = defaultDocument.width;
@@ -1617,14 +1611,13 @@ test("supported stitch symbols still make knitted previews and undo restores pre
     ["k2tog", bottom - 2 * width + 5],
     ["BO", 5],
   ] as const) {
+    const before = await image();
     await add.click();
     await page.getByRole("button", { name, exact: true }).click();
     await cells.nth(index).click();
-    await expect(page.getByText("Preview needs a refresh.")).toBeVisible();
     await expect(unsupported).toHaveCount(0);
-    await refresh.click();
+    await expect.poll(image).not.toBe(before);
     await expect(canvas).toHaveAttribute("data-preview-state", "ready");
-    await expect(page.getByText("Preview needs a refresh.")).toHaveCount(0);
   }
 
   await add.click();
@@ -1636,6 +1629,125 @@ test("supported stitch symbols still make knitted previews and undo restores pre
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(unsupported).toHaveCount(0);
   await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+});
+
+test("swatch paint, palette changes and repeats update the knitted preview automatically", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const canvas = page.locator("details.preview canvas.preview-canvas");
+  const image = () =>
+    canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  const before = await image();
+  await page.locator(".chart-svg > g:first-child > rect").first().click();
+  await expect.poll(image).not.toBe(before);
+  const painted = await image();
+  await page.getByLabel("Change colour 2", { exact: true }).fill("#e65749");
+  await expect.poll(image).not.toBe(painted);
+  const recoloured = await image();
+  await page
+    .getByRole("group", { name: "Repeats" })
+    .getByLabel("Across")
+    .selectOption("2");
+  await expect.poll(image).not.toBe(recoloured);
+});
+
+test("yarn textures change the swatch without changing the chart or preview size", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const canvas = page.locator("details.preview canvas.preview-canvas");
+  const texture = page.getByLabel("Yarn texture");
+  const image = () =>
+    canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  const size = () =>
+    canvas.evaluate(({ width, height }: HTMLCanvasElement) => ({
+      width,
+      height,
+    }));
+  const chart = page.locator(".chart-svg").first();
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  await expect(texture).toHaveValue("wool");
+  const wool = await image();
+  const dimensions = await size();
+  const layout = await chart.innerHTML();
+
+  await texture.selectOption("mohair");
+  await expect.poll(image).not.toBe(wool);
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  // Check the halo lands outside the original fabric, rather than simply
+  // changing the texture of pixels that were already part of a stitch.
+  const hairsBeyondWool = await canvas.evaluate(
+    async (node: HTMLCanvasElement, original) => {
+      const woolImage = new Image();
+      woolImage.src = original;
+      await woolImage.decode();
+      const baseline = window.document.createElement("canvas");
+      baseline.width = node.width;
+      baseline.height = node.height;
+      const ctx = baseline.getContext("2d")!;
+      ctx.drawImage(woolImage, 0, 0);
+      const before = ctx.getImageData(0, 0, node.width, node.height).data;
+      const after = node
+        .getContext("2d")!
+        .getImageData(0, 0, node.width, node.height).data;
+      let hairs = 0;
+      for (let offset = 0; offset < before.length; offset += 4) {
+        if (
+          before[offset] === 255 &&
+          before[offset + 1] === 255 &&
+          before[offset + 2] === 255 &&
+          Math.min(after[offset], after[offset + 1], after[offset + 2]) < 249
+        )
+          hairs++;
+      }
+      return hairs;
+    },
+    wool,
+  );
+  expect(hairsBeyondWool).toBeGreaterThan(10);
+  await expect(texture.getByRole("option")).toHaveCount(2);
+  expect(await image()).not.toBe(wool);
+  expect(await size()).toEqual(dimensions);
+  expect(await chart.innerHTML()).toBe(layout);
+  await page.reload();
+  await expect(texture).toHaveValue("mohair");
+});
+
+test("the sock preview updates after leg paint and a heel colour change", async ({
+  page,
+}) => {
+  await page.goto("/?studio=sock");
+  await page
+    .getByRole("dialog", { name: "Plan your socks" })
+    .getByRole("button", { name: "Open chart" })
+    .click();
+  const canvas = page.getByRole("img", {
+    name: "Knitted sock preview",
+    exact: true,
+  });
+  const image = () =>
+    canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  const original = await image();
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  await page.locator(".chart-svg > g:first-child > rect").first().click();
+  await expect.poll(image).not.toBe(original);
+  const painted = await image();
+  const heel = page.getByRole("combobox", { name: "Heel yarn" });
+  const alternative = await heel.locator("option").evaluateAll((options) => {
+    const items = options as HTMLOptionElement[];
+    return items.find(
+      (option) =>
+        option.value &&
+        !option.selected &&
+        !option.textContent?.includes("Custom"),
+    )?.value;
+  });
+  expect(alternative).toBeTruthy();
+  await heel.selectOption(alternative!);
+  await expect.poll(image).not.toBe(painted);
 });
 
 test("custom cables and lace disable only the preview and still work in Knit Mode", async ({

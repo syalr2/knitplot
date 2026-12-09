@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import sharp from "sharp";
 import type { ChartDocument } from "../lib/chart";
 import { defaultDocument } from "../lib/chart";
 import { readProject } from "../lib/project-file";
@@ -72,14 +73,9 @@ for (const type of ["regular", "yoke"] as const) {
     const sidebar = page.locator(".workspace .sidebar");
     await expect(editor).toBeVisible();
     await expect(preview).toBeVisible();
-    const staleNotice = preview.getByText("Preview needs a refresh.", {
-      exact: true,
-    });
-    await expect(staleNotice).toBeHidden();
     await page
       .getByRole("textbox", { name: "Chart name" })
       .fill("Renamed chart");
-    await expect(staleNotice).toBeHidden();
     const e = (await editor.boundingBox())!;
     const p = (await preview.boundingBox())!;
     const s = (await sidebar.boundingBox())!;
@@ -168,7 +164,7 @@ test("share image uses the selected yoke view", async ({ page }) => {
   await expect(dialog).not.toBeVisible();
 });
 
-test("whole yoke preview starts open, refreshes, downloads and can collapse", async ({
+test("whole yoke preview starts open, updates live, downloads and can collapse", async ({
   page,
 }) => {
   const { canvas, panel } = await openPreview(
@@ -200,23 +196,37 @@ test("whole yoke preview starts open, refreshes, downloads and can collapse", as
   await canvas.screenshot({ path: "/tmp/knitplot-preview-plain-yoke.png" });
   const image = () =>
     canvas.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+  const pixels = (png: string) =>
+    sharp(Buffer.from(png.split(",")[1], "base64"))
+      .raw()
+      .toBuffer();
+  const matches = async (reference: Buffer) => {
+    const actual = await pixels(await image());
+    // Canvas composition can round a clipped edge by a few RGB levels.
+    return (
+      actual.length === reference.length &&
+      actual.every((value, i) => Math.abs(value - reference[i]) <= 3)
+    );
+  };
   const original = await image();
-  const stale = panel.getByText("Preview needs a refresh.", { exact: true });
+  const originalPixels = await pixels(original);
   await page.locator(".chart-svg > g:first-child > rect").nth(2).click();
-  await expect(stale).toBeVisible();
-  expect(await image()).toBe(original);
+  await expect
+    .poll(() => matches(originalPixels), { timeout: 30_000 })
+    .toBe(false);
+  const painted = await image();
+  const paintedPixels = await pixels(painted);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(stale).toBeHidden();
+  await expect
+    .poll(() => matches(originalPixels), { timeout: 30_000 })
+    .toBe(true);
   await page.getByRole("button", { name: "Redo", exact: true }).click();
-  await expect(stale).toBeVisible();
-  await panel
-    .getByRole("button", { name: "Refresh preview", exact: true })
-    .click();
+  await expect
+    .poll(() => matches(paintedPixels), { timeout: 30_000 })
+    .toBe(true);
   await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
     timeout: 45_000,
   });
-  await expect.poll(async () => (await image()) !== original).toBe(true);
-  await expect(stale).toBeHidden();
   await page.getByRole("button", { name: "File", exact: true }).click();
   const download = page.waitForEvent("download");
   await page
@@ -229,6 +239,14 @@ test("whole yoke preview starts open, refreshes, downloads and can collapse", as
   await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
     timeout: 45_000,
   });
+  // Reopening remounts the renderer and forces a fresh full frame.
+  const full = await pixels(await image());
+  expect(full.length).toBe(paintedPixels.length);
+  let different = 0;
+  for (let i = 0; i < full.length; i++)
+    if (Math.abs(full[i] - paintedPixels[i]) > 3) different++;
+  // Allow a few isolated resampling differences, far fewer than a stitch.
+  expect(different).toBeLessThanOrEqual(12);
 });
 
 test("unavailable sweater downloads direct users to another preview view", async ({
@@ -271,6 +289,71 @@ test("unavailable sweater downloads direct users to another preview view", async
   expect((await download).suggestedFilename()).toBe("deep-yoke.knitted.png");
 });
 
+test("the yoke preview visibly updates before the brush is released", async ({
+  page,
+}) => {
+  const { canvas } = await openPreview(
+    page,
+    yokeDocument(plain(), "Brush test"),
+  );
+  const cells = page.locator(".chart-svg > g:first-child > rect");
+  await cells.nth(2).scrollIntoViewIfNeeded();
+  const from = (await cells.nth(2).boundingBox())!;
+  const to = (await cells.nth(12).boundingBox())!;
+  const before = await canvas.evaluate((element: HTMLCanvasElement) =>
+    element.toDataURL(),
+  );
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
+      steps: 12,
+    });
+    const during = await canvas.evaluate(
+      (element: HTMLCanvasElement, original) =>
+        element.toDataURL() !== original,
+      before,
+    );
+    expect(during).toBe(true);
+  } finally {
+    await page.mouse.up();
+  }
+});
+
+test("a palette edit recolours the yoke without flashing a rendering message", async ({
+  page,
+}) => {
+  const { canvas, panel } = await openPreview(
+    page,
+    yokeDocument(plain(), "Palette test"),
+  );
+  await expect(panel.getByText("Rendering…", { exact: true })).toHaveCount(0);
+  await panel.evaluate((element) => {
+    const observer = new MutationObserver(() => {
+      if (element.textContent?.includes("Rendering…"))
+        element.setAttribute("data-test-rendering-flashed", "");
+    });
+    observer.observe(element, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+    });
+  });
+  const sample = () =>
+    canvas.evaluate((node: HTMLCanvasElement) => {
+      const x = Math.floor(node.width * 0.5);
+      const y = Math.floor(node.height * 0.2);
+      return [...node.getContext("2d")!.getImageData(x, y, 8, 8).data].join(
+        ",",
+      );
+    });
+  const before = await sample();
+  await page.getByLabel("Change colour 1", { exact: true }).fill("#276d72");
+  await expect.poll(sample, { timeout: 25_000 }).not.toBe(before);
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  expect(await panel.getAttribute("data-test-rendering-flashed")).toBeNull();
+});
+
 test("sweater view is front-only, and the back half remains available separately", async ({
   page,
 }) => {
@@ -281,8 +364,6 @@ test("sweater view is front-only, and the back half remains available separately
   await expect(
     panel.getByRole("combobox", { name: "Sweater side" }),
   ).toHaveCount(0);
-  const stale = panel.getByText("Preview needs a refresh.", { exact: true });
-  await expect(stale).toBeHidden();
   await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
     timeout: 45_000,
   });
@@ -309,7 +390,6 @@ test("sweater view is front-only, and the back half remains available separately
   expect(front.texture).toBeGreaterThan(10);
   await canvas.screenshot({ path: "/tmp/knitplot-sweater-front.png" });
   await view.selectOption("back");
-  await expect(stale).toBeHidden();
   await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
     timeout: 45_000,
   });
@@ -322,6 +402,9 @@ test("sweater view is front-only, and the back half remains available separately
     )
     .toBe(true);
   await view.selectOption("sweater");
+  await expect(canvas).toHaveAttribute("data-ready", "true", {
+    timeout: 30_000,
+  });
   await expect
     .poll(
       async () =>
@@ -330,12 +413,13 @@ test("sweater view is front-only, and the back half remains available separately
         )) === front.png,
     )
     .toBe(true);
-  await expect(canvas).toHaveAttribute("data-ready", "true");
   await page.locator(".chart-svg > g:first-child > rect").nth(2).click();
-  await expect(stale).toBeVisible();
-  await panel.getByRole("button", { name: "Refresh preview" }).click();
+  await expect
+    .poll(() => canvas.evaluate((el: HTMLCanvasElement) => el.toDataURL()), {
+      timeout: 30_000,
+    })
+    .not.toBe(front.png);
   await expect(canvas).toHaveAttribute("data-preview-state", "ready");
-  await expect(stale).toBeHidden();
   await page.getByRole("button", { name: "File", exact: true }).click();
   const download = page.waitForEvent("download");
   await page

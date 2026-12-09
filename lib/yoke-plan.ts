@@ -4,6 +4,7 @@ import { finishedYokeSizes } from "./yoke-measurement-mode";
 import { gaugeMeasurementSchema } from "./gauge-schema";
 
 const length = z.number().finite().positive().max(400);
+export type YokeIncreasePlacement = "spread" | "edges";
 export const yokeMeasurementsSchema = z.object({
   unit: z.enum(["cm", "in"]),
   measurementMode: z.enum(["body", "finished"]).default("body"),
@@ -19,6 +20,7 @@ export const yokeMeasurementsSchema = z.object({
   depth: length,
   backRise: z.number().finite().min(0).max(15),
   repeats: z.number().int().min(2).max(40),
+  increasePlacement: z.enum(["spread", "edges"]).optional(),
   shoulderCircumference: length.optional(),
   shoulderLength: length.optional(),
 });
@@ -141,6 +143,7 @@ export function suggestYokeSchedule(
   plan: YokePlan,
   repeats: number,
   requestedRounds?: number,
+  placement: YokeIncreasePlacement = "spread",
 ): IncreaseEvent[] {
   if (
     requestedRounds !== undefined &&
@@ -149,19 +152,62 @@ export function suggestYokeSchedule(
       requestedRounds > 149)
   )
     throw new Error("Choose a whole number of increase rounds from 1 to 149.");
+  // One increase per repeat per shaping round can occupy a true outside
+  // column. When there's not enough room, use as many shaping rounds as fit.
+  const capacity = (firstCount: number, lastCount: number, rounds: number) =>
+    Math.min((lastCount - firstCount) / repeats, rounds);
+  const edgeRounds = plan.shoulder
+    ? capacity(plan.neck, plan.shoulder.count, plan.shoulder.round - 1) +
+      capacity(plan.shoulder.count, plan.end, plan.rounds - plan.shoulder.round)
+    : capacity(plan.neck, plan.end, plan.rounds - 1);
+  const rounds =
+    requestedRounds ?? (placement === "edges" ? edgeRounds : undefined);
   let before = plan.neck / repeats;
-  return shapingSchedule(plan, repeats, requestedRounds).map(
-    ({ round, count }) => {
-      const placements = suggestIncreasePositions(before, count / repeats);
+  return shapingSchedule(plan, repeats, rounds).map(
+    ({ round, count }, index) => {
+      const suggested = suggestYokeIncreasePlacement(
+        before,
+        count / repeats,
+        placement,
+        index,
+      );
       before = count / repeats;
       return {
         round,
         count,
         stitch: "m1l" as const,
-        placements,
+        ...suggested,
       };
     },
   );
+}
+
+export function suggestYokeIncreasePlacement(
+  before: number,
+  after: number,
+  placement: YokeIncreasePlacement,
+  eventIndex: number,
+): Pick<IncreaseEvent, "placements" | "directions"> {
+  const spread = suggestIncreasePositions(before, after);
+  if (placement === "spread") return { placements: spread };
+
+  // Gap 0 and gap `before` are the same inter-repeat bar. Use only one
+  // of them per round, then take distinct bars inward from both edges.
+  let left = eventIndex % 2 === 0 ? 0 : 1;
+  let right = left === 0 ? before - 1 : before;
+  const choices = spread
+    .map((_, index) => {
+      const fromLeft = (index + eventIndex) % 2 === 0;
+      return {
+        gap: fromLeft ? left++ : right--,
+        direction: fromLeft ? ("m1l" as const) : ("m1r" as const),
+      };
+    })
+    .sort((a, b) => a.gap - b.gap);
+  return {
+    placements: choices.map(({ gap }, index) => gap + index),
+    directions: choices.map(({ direction }) => direction),
+  };
 }
 
 /** New output-stitch slots, one per distinct between-stitch gap in a circular repeat. */

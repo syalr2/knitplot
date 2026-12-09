@@ -27,7 +27,7 @@ const active = async (page: Page) => {
   const state = await saved(page);
   return state.tabs.find((tab) => tab.id === state.activeTabId)!;
 };
-async function previewPlan(page: Page) {
+async function previewPlan(page: Page, placement?: "edges") {
   await page.addInitScript(() =>
     localStorage.setItem("knitplot-tutorial-v1", "seen"),
   );
@@ -37,6 +37,8 @@ async function previewPlan(page: Page) {
     .getByRole("menuitem", { name: "Circular yoke", exact: true })
     .click();
   const dialog = page.getByRole("dialog", { name: "Create circular yoke" });
+  if (placement)
+    await dialog.getByLabel("Increase placement").selectOption(placement);
   await dialog
     .getByRole("button", { name: "Calculate targets", exact: true })
     .click();
@@ -57,6 +59,25 @@ async function create(page: Page) {
     .poll(async () => !!(await active(page)).document.yoke)
     .toBe(true);
 }
+
+test("repeat-edge shaping survives save and reopen", async ({ page }) => {
+  const dialog = await previewPlan(page, "edges");
+  await dialog
+    .getByRole("button", { name: "Create yoke", exact: true })
+    .click();
+  await expect
+    .poll(
+      async () =>
+        (await active(page)).document.yoke?.measurements.increasePlacement,
+    )
+    .toBe("edges");
+  const project = (await active(page)).document.yoke!;
+  expect(project.events[0].placements).toEqual([0]);
+  expect(project.events[1].directions).toEqual(["m1r"]);
+  await page.reload();
+  await page.getByRole("button", { name: "Edit shaping", exact: true }).click();
+  await expect(page.getByLabel("Increase placement")).toHaveValue("edges");
+});
 
 // Older saved yokes may still have SSK in their palette. Keep exercising
 // those documents even though the new-stitch picker no longer offers it.
@@ -132,10 +153,6 @@ for (const custom of [false, true]) {
     await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
       timeout: 45_000,
     });
-    const staleNotice = page.getByText("Preview needs a refresh.", {
-      exact: true,
-    });
-    await expect(staleNotice).toBeHidden();
     const originalImage = await preview();
     const cells = page.locator(".chart-svg > g:first-child > rect");
     await page
@@ -167,19 +184,12 @@ for (const custom of [false, true]) {
     await expect(page.locator(".studio-plan-summary")).toContainText(
       `${end} stitches`,
     );
-    await expect(
-      page.getByText("Preview needs a refresh.", { exact: true }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Refresh preview", exact: true })
-      .click();
     await expect(canvas).toHaveAttribute("data-preview-state", "ready", {
       timeout: 45_000,
     });
     await expect
       .poll(async () => (await preview()) !== originalImage)
       .toBe(true);
-    await expect(staleNotice).toBeHidden();
 
     const knit = page.getByRole("button", { name: "Knit mode", exact: true });
     const mode = page.getByRole("dialog", { name: "Knit mode" });

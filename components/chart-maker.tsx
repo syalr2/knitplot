@@ -29,6 +29,7 @@ import { ImageImporter } from "@/components/image-importer";
 import { InstructionsView } from "@/components/instructions-view";
 import { ConnectedKnitPreview } from "@/components/connected-knit-preview";
 import { PreviewZoom } from "@/components/preview-zoom";
+import { defaultKnitTexture, type KnitTexture } from "@/lib/yarn-material";
 import { StudioChartStack } from "@/components/studio-chart-stack";
 import { ChartBarActions } from "@/components/chart-bar-actions";
 import { ChartTabSwitcher } from "@/components/chart-tab-switcher";
@@ -96,7 +97,7 @@ import { remember, travelHistory, type TabHistory } from "@/lib/history";
 import { useCloudSync } from "@/components/use-cloud-sync";
 import { responseJson } from "@/lib/http";
 import { tabSnapshot, workspaceSave } from "@/lib/workspace";
-import { samePreviewFabric } from "@/lib/preview-freshness";
+import { useLiveKnitPreview } from "./use-live-knit-preview";
 import { useLocalWorkspace } from "@/components/use-local-workspace";
 import { useCloudRecovery } from "@/components/use-cloud-recovery";
 import { FeedbackForm } from "@/components/feedback-form";
@@ -123,7 +124,6 @@ import {
   garmentChartLayout,
   sockChartPart,
   sockPartRows,
-  sockYarnFields,
   updateSockChartPart,
   type GarmentKind,
   type GarmentSettings,
@@ -234,18 +234,29 @@ export function ChartMaker({
   const [histories, setHistories] = useState<Record<string, TabHistory>>({
     [INITIAL_TAB_ID]: { past: [], future: [] },
   });
-  const [previewDocuments, setPreviewDocuments] = useState<
-    Record<string, ChartDocument>
-  >(() => ({ [INITIAL_TAB_ID]: tabs[0].document }));
   const preview = activeTab.preview;
+  const previewTexture = {
+    value: preview.knitTexture ?? defaultKnitTexture,
+    onChange: (knitTexture: KnitTexture) => {
+      if (knitTexture === (preview.knitTexture ?? defaultKnitTexture)) return;
+      if (previewCanvasRef.current)
+        previewCanvasRef.current.dataset.previewState = "rendering";
+      updatePreviewSettings({ knitTexture });
+    },
+  };
   const upsideDown = preview.drawingUpsideDown ?? false;
-  const previewDocument = previewDocuments[activeTabId] ?? document;
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [knitModeOpen, setKnitModeOpen] = useState(false);
   const [newChartOpen, setNewChartOpen] = useState(false);
   const newChartMenuRef = useRef<HTMLDivElement>(null);
   const newChartButtonRef = useRef<HTMLButtonElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const {
+    displayed: knittedPreview,
+    pending: previewPending,
+    refresh: refreshPreview,
+  } = useLiveKnitPreview(loaded ? activeTabId : "", document, preview, loaded);
+  const previewDocument = knittedPreview.document;
   const tabListRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const list = tabListRef.current;
@@ -386,10 +397,6 @@ export function ChartMaker({
       )!;
       setTabs(next.tabs);
       setActiveTabId(next.activeTabId);
-      setPreviewDocuments((current) => ({
-        ...current,
-        [incoming.id]: incoming.document,
-      }));
       if (next.activeTabId !== activeTabId) prepareTabView(incoming.document);
     },
   });
@@ -495,11 +502,6 @@ export function ChartMaker({
             workspace.tabs.map((tab) => [tab.id, { past: [], future: [] }]),
           ),
         );
-        setPreviewDocuments(
-          Object.fromEntries(
-            workspace.tabs.map((tab) => [tab.id, tab.document]),
-          ),
-        );
         const active = workspace.tabs.find(
           (tab) => tab.id === workspace.activeTabId,
         )!;
@@ -545,27 +547,10 @@ export function ChartMaker({
         ? { ...current, garment: { ...current.garment, [field]: value } }
         : current;
     commit(update);
-    setPreviewDocuments((current) => {
-      const preview = current[activeTabId] ?? document;
-      // Keep pending chart edits separate from the live garment controls.
-      const addedYarn =
-        typeof value === "string" &&
-        !preview.palette.some((p) => p.id === value)
-          ? document.palette.find((p) => p.id === value)
-          : undefined;
-      const next = update(preview);
-      return {
-        ...current,
-        [activeTabId]: addedYarn
-          ? { ...next, palette: [...next.palette, addedYarn] }
-          : next,
-      };
-    });
   }
 
   function applySockPlan(next: ChartDocument) {
     commit(() => next);
-    setPreviewDocuments((current) => ({ ...current, [activeTabId]: next }));
     if (isHat) {
       setSelection(null);
       setMoveDecrease(null);
@@ -668,112 +653,6 @@ export function ChartMaker({
       setSelection(null);
       clampActiveKnitProgress(restored.width, restored.height);
     }
-
-    const before = document.garment;
-    const after = restored.garment;
-    if (before?.kind === "hat" && after?.kind === "hat") {
-      const crown = (settings: GarmentSettings) => ({
-        crownStyle: settings.crownStyle,
-        spiralPlainRounds: settings.spiralPlainRounds,
-        crownDecreaseRounds: settings.crownDecreaseRounds,
-        crownStartOffset: settings.crownStartOffset,
-        crownColours: settings.crownColours,
-      });
-      const fitChanged =
-        resized ||
-        restored.gaugeStitches !== document.gaugeStitches ||
-        restored.gaugeRows !== document.gaugeRows ||
-        restored.gaugeMeasure !== document.gaugeMeasure ||
-        restored.gaugeUnit !== document.gaugeUnit ||
-        before.repeats !== after.repeats ||
-        before.trimRounds !== after.trimRounds ||
-        before.brim !== after.brim ||
-        before.brimRib !== after.brimRib;
-      if (fitChanged) {
-        setPreviewDocuments((current) => ({
-          ...current,
-          [activeTabId]: restored,
-        }));
-      } else if (
-        before.brimYarn !== after.brimYarn ||
-        JSON.stringify(crown(before)) !== JSON.stringify(crown(after))
-      ) {
-        setPreviewDocuments((current) => {
-          const rendered = current[activeTabId] ?? document;
-          if (samePreviewFabric(rendered, document))
-            return { ...current, [activeTabId]: restored };
-          if (rendered.garment?.kind !== "hat") return current;
-          // Update the crown without refreshing pending body paint.
-          const yarns = new Set(after.crownColours?.flat());
-          const palette = [
-            ...rendered.palette,
-            ...restored.palette.filter(
-              ({ id }) =>
-                yarns.has(id) &&
-                !rendered.palette.some((yarn) => yarn.id === id),
-            ),
-          ];
-          return {
-            ...current,
-            [activeTabId]: {
-              ...rendered,
-              garment: {
-                ...rendered.garment,
-                ...crown(after),
-                brimYarn: after.brimYarn,
-              },
-              palette,
-            },
-          };
-        });
-      }
-      return;
-    }
-    if (before?.kind !== "sock" || after?.kind !== "sock") return;
-    const planChanged =
-      resized ||
-      restored.gaugeStitches !== document.gaugeStitches ||
-      restored.gaugeRows !== document.gaugeRows ||
-      restored.gaugeMeasure !== document.gaugeMeasure ||
-      restored.gaugeUnit !== document.gaugeUnit ||
-      before.repeats !== after.repeats ||
-      before.trimRounds !== after.trimRounds ||
-      before.cuffRib !== after.cuffRib ||
-      before.heel !== after.heel ||
-      before.footLength !== after.footLength ||
-      before.footColourwork !== after.footColourwork;
-    if (planChanged) {
-      // Sock plans are previewed immediately when applied; history should do
-      // the same so an obsolete heel, gauge, or chart split isn’t left visible.
-      setPreviewDocuments((current) => ({
-        ...current,
-        [activeTabId]: restored,
-      }));
-      return;
-    }
-    const changedYarns = sockYarnFields.filter(
-      (field) => before[field] !== after[field],
-    );
-    if (!changedYarns.length) return;
-    setPreviewDocuments((current) => {
-      const rendered = current[activeTabId] ?? document;
-      if (!rendered.garment) return current;
-      if (samePreviewFabric(rendered, document))
-        return { ...current, [activeTabId]: restored };
-      // Keep unrefreshed artwork pending when restoring a live section colour.
-      const settings = { ...rendered.garment };
-      const palette = [...rendered.palette];
-      for (const field of changedYarns) {
-        settings[field] = after[field];
-        const yarn = restored.palette.find(({ id }) => id === after[field]);
-        if (yarn && !palette.some(({ id }) => id === yarn.id))
-          palette.push(yarn);
-      }
-      return {
-        ...current,
-        [activeTabId]: { ...rendered, garment: settings, palette },
-      };
-    });
   }
 
   function undo() {
@@ -1046,6 +925,10 @@ export function ChartMaker({
     setChartZoom((value) => clamp(value + step * 50, 100, 400));
   }
 
+  function toggleDrawingOrientation() {
+    updatePreviewSettings({ drawingUpsideDown: !upsideDown });
+  }
+
   useChartEditorShortcuts(loaded && !knitModeOpen, (event) => {
     const key = event.key.toLowerCase();
     if (key === "escape" && moveDecrease?.tab === activeTabId) {
@@ -1185,10 +1068,6 @@ export function ChartMaker({
     }
   });
 
-  function toggleDrawingOrientation() {
-    updatePreviewSettings({ drawingUpsideDown: !upsideDown });
-  }
-
   function selectionRotationFits() {
     return canRotateSelection(editDocument, selection);
   }
@@ -1255,19 +1134,6 @@ export function ChartMaker({
     }));
     clampActiveKnitProgress(document.height, document.width);
     setSelection(null);
-  }
-
-  function refreshPreview() {
-    setPreviewDocuments((current) => ({
-      ...current,
-      // Give the renderer a fresh reference so the button can also retry a failure.
-      [activeTabId]: { ...document },
-    }));
-    updatePreviewSettings({
-      renderedRepeatX: preview.repeatX,
-      renderedRepeatY: preview.repeatY,
-      renderedRepeatStyle: preview.repeatStyle,
-    });
   }
 
   const draftWidth = clamp(
@@ -1546,10 +1412,6 @@ export function ChartMaker({
         preview: createPreviewSettings(),
       },
     ]);
-    setPreviewDocuments((current) => ({
-      ...current,
-      [id]: nextDocument,
-    }));
     setHistories((current) => ({ ...current, [id]: { past: [], future: [] } }));
     setActiveTabId(id);
     prepareTabView(nextDocument);
@@ -1575,10 +1437,6 @@ export function ChartMaker({
         preview: { ...preview },
       },
     ]);
-    setPreviewDocuments((current) => ({
-      ...current,
-      [id]: current[activeTabId] ?? document,
-    }));
     setHistories((current) => ({ ...current, [id]: { past: [], future: [] } }));
     setActiveTabId(id);
     prepareTabView(nextDocument);
@@ -1604,10 +1462,6 @@ export function ChartMaker({
         preview: nextPreview,
       },
     ]);
-    setPreviewDocuments((current) => ({
-      ...current,
-      [id]: example.document,
-    }));
     setHistories((current) => ({ ...current, [id]: { past: [], future: [] } }));
     setActiveTabId(id);
     prepareTabView(example.document);
@@ -1716,11 +1570,6 @@ export function ChartMaker({
       delete next[id];
       return next;
     });
-    setPreviewDocuments((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
-    });
     if (id === activeTabId) {
       const nextTab =
         remainingTabs[Math.min(closingIndex, remainingTabs.length - 1)];
@@ -1730,16 +1579,6 @@ export function ChartMaker({
     setClosingTabId(null);
   }
 
-  const previewMatchesChart = useMemo(
-    () => samePreviewFabric(document, previewDocument),
-    [document, previewDocument],
-  );
-  const previewOutdated =
-    !previewMatchesChart ||
-    (!document.yoke &&
-      (preview.repeatX !== preview.renderedRepeatX ||
-        preview.repeatY !== preview.renderedRepeatY ||
-        preview.repeatStyle !== preview.renderedRepeatStyle));
   const knitProgress =
     tabs.find((tab) => tab.id === activeTabId)?.knitProgress ??
     defaultKnitProgress;
@@ -1886,6 +1725,7 @@ export function ChartMaker({
               document={document}
               imageDocument={fullHatGrid?.document}
               previewCanvasRef={previewCanvasRef}
+              previewPending={previewPending}
               onOpenProject={openProject}
               accountsEnabled={accountsEnabled}
               signedIn={Boolean(viewer)}
@@ -2132,8 +1972,10 @@ export function ChartMaker({
             >
               <YokeKnittedPreview
                 document={previewDocument}
+                liveDocument={document}
+                texture={previewTexture}
                 canvasRef={previewCanvasRef}
-                stale={previewOutdated}
+                stale={previewPending}
                 onRefresh={refreshPreview}
                 shareName={document.name}
               />
@@ -2833,8 +2675,8 @@ export function ChartMaker({
                   <GarmentKnitPreview
                     key={activeTabId}
                     chart={previewDocument}
+                    texture={previewTexture}
                     canvasRef={previewCanvasRef}
-                    stale={previewOutdated}
                     onRefresh={refreshPreview}
                   />
                 ) : (
@@ -2903,21 +2745,17 @@ export function ChartMaker({
                           canvasRef={previewCanvasRef}
                           name={document.name}
                           view="swatch"
-                          stale={previewOutdated}
+                          stale={previewPending}
                         />
                       </div>
                     </div>
-                    {previewOutdated ? (
-                      <p className="preview-stale-note" role="status">
-                        Preview needs a refresh.
-                      </p>
-                    ) : null}
-                    <PreviewZoom key={activeTabId}>
+                    <PreviewZoom key={activeTabId} texture={previewTexture}>
                       <ConnectedKnitPreview
                         document={previewDocument}
-                        repeatX={preview.renderedRepeatX}
-                        repeatY={preview.renderedRepeatY}
-                        repeatStyle={preview.renderedRepeatStyle}
+                        texture={previewTexture.value}
+                        repeatX={knittedPreview.repeatX}
+                        repeatY={knittedPreview.repeatY}
+                        repeatStyle={knittedPreview.repeatStyle}
                         canvasRef={previewCanvasRef}
                         showDiagnostics={false}
                       />

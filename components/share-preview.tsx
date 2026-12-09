@@ -59,11 +59,16 @@ export function SharePreview({
 
   function openDialog() {
     const source = canvasRef.current;
-    if (stale || source?.dataset.previewState === "error") {
+    if (source?.dataset.previewState === "error" && !stale) {
       setMessage("Refresh the knitted preview before sharing it.");
       return;
     }
-    if (!source || source.dataset.previewState !== "ready" || !card.current) {
+    if (
+      stale ||
+      !source ||
+      source.dataset.previewState !== "ready" ||
+      !card.current
+    ) {
       setMessage("Wait for the knitted preview to finish rendering.");
       return;
     }

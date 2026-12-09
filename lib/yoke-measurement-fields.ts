@@ -2,7 +2,7 @@ import type { YokeMeasurements } from "./yoke-plan";
 import type { YokeMeasurementMode } from "./yoke-measurement-mode";
 export type YokeField = Exclude<
   keyof YokeMeasurements,
-  "unit" | "measurementMode"
+  "unit" | "measurementMode" | "increasePlacement"
 >;
 type Field = {
   key: YokeField;

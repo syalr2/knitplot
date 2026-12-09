@@ -3,17 +3,60 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChartDocument } from "@/lib/chart";
 import { renderSweaterPhoto } from "@/lib/yoke-photo-preview";
+import { requestStillPreview } from "@/lib/still-preview-request";
+import { loadKnitTexturePixels } from "@/lib/browser-knit-texture";
+import { defaultKnitTexture, type KnitTexture } from "@/lib/yarn-material";
+
+type SweaterSource = {
+  photo: ImageData;
+  lighting: Uint8ClampedArray;
+};
+let sweaterSource: Promise<SweaterSource> | undefined;
+
+function loadSweaterSource() {
+  if (sweaterSource) return sweaterSource;
+  const image = new Image();
+  image.src = "/images/yoke/photo-sweater-front.webp";
+  sweaterSource = image
+    .decode()
+    .then(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Canvas is unavailable.");
+      context.drawImage(image, 0, 0);
+      const photo = context.getImageData(0, 0, canvas.width, canvas.height);
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.filter = "blur(9px)";
+      context.drawImage(image, 0, 0);
+      const lighting = context.getImageData(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      ).data;
+      return { photo, lighting };
+    })
+    .catch((error) => {
+      sweaterSource = undefined;
+      throw error;
+    });
+  return sweaterSource;
+}
 
 export function YokePhotoSample({
   document,
   canvasRef,
   ariaLabel,
   thumbnail,
+  texture = defaultKnitTexture,
 }: {
   document: ChartDocument;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
   ariaLabel?: string;
   thumbnail?: boolean;
+  texture?: KnitTexture;
 }) {
   const internalRef = useRef<HTMLCanvasElement>(null);
   const canvas = canvasRef ?? internalRef;
@@ -21,57 +64,43 @@ export function YokePhotoSample({
     null,
   );
   useEffect(() => {
-    const image = new Image();
-    const reliefImage = new Image();
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     if (canvas.current) canvas.current.dataset.previewState = "rendering";
-    image.src = "/images/yoke/photo-sweater-front.webp";
-    reliefImage.src = "/textures/merino-relief.png";
-    void Promise.all([image.decode(), reliefImage.decode()])
-      .then(() => {
+    void Promise.all([loadSweaterSource(), loadKnitTexturePixels(texture)])
+      .then(async ([source, relief]) => {
+        if (signal.aborted) return;
+        let image = await requestStillPreview(
+          { ...source, relief, kind: "sweater", chart: document },
+          signal,
+        );
         const element = canvas.current;
-        if (cancelled || !element) return;
-        element.width = image.naturalWidth;
-        element.height = image.naturalHeight;
+        if (signal.aborted || !element) return;
+        if (!image) {
+          const { photo, lighting } = source;
+          image = new ImageData(
+            new Uint8ClampedArray(photo.data),
+            photo.width,
+            photo.height,
+          );
+          renderSweaterPhoto(image, lighting, relief, document);
+        }
+        element.width = image.width;
+        element.height = image.height;
         const context = element.getContext("2d");
         if (!context) throw new Error("Canvas is unavailable.");
-        context.drawImage(image, 0, 0);
-        const photo = context.getImageData(0, 0, element.width, element.height);
-        context.clearRect(0, 0, element.width, element.height);
-        context.filter = "blur(9px)";
-        context.drawImage(image, 0, 0);
-        context.filter = "none";
-        const lighting = context.getImageData(
-          0,
-          0,
-          element.width,
-          element.height,
-        );
-        const relief = window.document.createElement("canvas");
-        relief.width = reliefImage.naturalWidth;
-        relief.height = reliefImage.naturalHeight;
-        const texture = relief.getContext("2d")!;
-        texture.drawImage(reliefImage, 0, 0);
-        renderSweaterPhoto(
-          photo,
-          lighting.data,
-          texture.getImageData(0, 0, relief.width, relief.height),
-          document,
-        );
-        context.putImageData(photo, 0, 0);
+        context.putImageData(image, 0, 0);
         element.dataset.ready = "true";
         element.dataset.previewState = "ready";
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!signal.aborted) {
           if (canvas.current) canvas.current.dataset.previewState = "error";
           setFailedDocument(document);
         }
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [document, canvas]);
+    return () => controller.abort();
+  }, [document, canvas, texture]);
   return (
     <>
       {failedDocument === document ? (

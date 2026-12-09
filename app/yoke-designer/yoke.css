@@ -345,6 +345,11 @@
   overflow-wrap: anywhere;
   margin-bottom: 8px;
 }
+.yoke-schedule-editor .yoke-suggest-positions {
+  font-size: 12px;
+  min-height: 28px;
+  padding: 4px 9px;
+}
 .yoke-standard-chart {
   min-width: 0;
 }

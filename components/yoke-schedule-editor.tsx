@@ -1,5 +1,9 @@
 "use client";
-import { suggestIncreasePositions, type IncreaseEvent } from "@/lib/yoke-plan";
+import {
+  suggestYokeIncreasePlacement,
+  type IncreaseEvent,
+  type YokeIncreasePlacement,
+} from "@/lib/yoke-plan";
 export type ScheduleDraft = {
   round: string;
   count: string;
@@ -10,26 +14,34 @@ export function scheduleDrafts(events: IncreaseEvent[]): ScheduleDraft[] {
   return events.map((event) => ({
     round: String(event.round),
     count: String(event.count),
-    positions:
-      event.placements
-        ?.map(
-          (slot, index) =>
-            `${slot + 1}${event.directions?.[index] === "m1l" ? "L" : event.directions?.[index] === "m1r" ? "R" : ""}`,
-        )
-        .join(", ") ?? "",
+    positions: formatPositions(event),
     stitch: event.stitch ?? "m1l",
   }));
+}
+function formatPositions(
+  event: Pick<IncreaseEvent, "placements" | "directions">,
+) {
+  return (
+    event.placements
+      ?.map(
+        (slot, index) =>
+          `${slot + 1}${event.directions?.[index] === "m1l" ? "L" : event.directions?.[index] === "m1r" ? "R" : ""}`,
+      )
+      .join(", ") ?? ""
+  );
 }
 export function YokeScheduleEditor({
   schedule,
   onChange,
   neck,
   repeats,
+  placement = "spread",
 }: {
   schedule: ScheduleDraft[];
   onChange: (value: ScheduleDraft[]) => void;
   neck: number;
   repeats: number;
+  placement?: YokeIncreasePlacement;
 }) {
   function update(index: number, patch: Partial<ScheduleDraft>) {
     onChange(
@@ -43,12 +55,14 @@ export function YokeScheduleEditor({
       {schedule.map((entry, index) => {
         let suggested = "Check stitch counts first";
         try {
-          suggested = suggestIncreasePositions(
-            (index ? Number(schedule[index - 1].count) : neck) / repeats,
-            Number(entry.count) / repeats,
-          )
-            .map((slot) => slot + 1)
-            .join(", ");
+          suggested = formatPositions(
+            suggestYokeIncreasePlacement(
+              (index ? Number(schedule[index - 1].count) : neck) / repeats,
+              Number(entry.count) / repeats,
+              placement,
+              index,
+            ),
+          );
         } catch {
           /* Incomplete numeric drafts are allowed while typing. */
         }
@@ -118,7 +132,7 @@ export function YokeScheduleEditor({
               3L, 7R.
             </small>
             <button
-              className="secondary-button"
+              className="secondary-button yoke-suggest-positions"
               disabled={suggested === "Check stitch counts first"}
               onClick={() => update(index, { positions: suggested })}
             >

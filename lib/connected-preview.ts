@@ -36,6 +36,10 @@ export type ConnectedLoop = {
   angle: number;
   /** Explicit yarn from a yoke instruction, not the chart symbol colour. */
   yarn?: string;
+  /** Output position in a planned yoke's round; -1 is a neckline short row. */
+  yarnColumn?: number;
+  /** Position of a stitch instruction in an edited yoke, packed as repeat × 256 + index. */
+  yarnOperation?: number;
 };
 export type ConnectedFabric = {
   document: ChartDocument;

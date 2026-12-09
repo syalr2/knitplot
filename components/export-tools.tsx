@@ -29,6 +29,7 @@ type Props = {
   imageDocument?: ChartDocument;
   tabId: string;
   previewCanvasRef: RefObject<HTMLCanvasElement | null>;
+  previewPending?: boolean;
   onOpenProject: (document: ChartDocument) => void;
   accountsEnabled: boolean;
   signedIn: boolean;
@@ -195,6 +196,7 @@ export function ExportTools({
   imageDocument = document,
   tabId,
   previewCanvasRef,
+  previewPending,
   onOpenProject,
   accountsEnabled,
   signedIn,
@@ -320,6 +322,7 @@ export function ExportTools({
     }
     const canvas = previewCanvasRef.current;
     if (
+      previewPending ||
       !canvas ||
       !canvas.width ||
       !canvas.height ||

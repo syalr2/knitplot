@@ -67,7 +67,7 @@ const regularSteps: TourStep[] = [
     target: "knitted-preview",
     eyebrow: "See it knitted up",
     title: "Preview the fabric and repeats",
-    body: "Choose normal or mirrored repeats, then press Refresh preview whenever you want to redraw the approximate knitted fabric.",
+    body: "See your stitches and colours knit up as you edit. Try normal or mirrored repeats to see how the design comes together.",
   },
   {
     target: "chart-tabs",
@@ -220,8 +220,8 @@ const garmentSteps = (kind: GarmentKind): TourStep[] => {
       scene: "garment-editor",
       title: hat ? "See the hat from all sides" : "See how your sock knits up",
       body: hat
-        ? "Refresh the preview after drawing, then drag to rotate or tilt the hat. Toggle Fold brim up to compare. When you’re ready to knit, use Instructions for the written crown rounds or Knit mode to track your place."
-        : "Refresh the knitted preview after drawing to see how the motifs sit around the sock. When you’re ready to knit, use Instructions for the shaping steps or Knit mode to follow the chart.",
+        ? "The preview updates as you draw. Drag to rotate or tilt the hat, or toggle Fold brim up to compare. When you’re ready to knit, use Instructions for the written crown rounds or Knit mode to track your place."
+        : "The knitted preview updates as you draw, so you can see how the motifs sit around the sock. When you’re ready to knit, use Instructions for the shaping steps or Knit mode to follow the chart.",
     },
   ];
   return steps.map((step) => ({ ...step, eyebrow: name }));

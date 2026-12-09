@@ -2,6 +2,7 @@ import type { ChartDocument } from "./chart";
 import { createStitchReliefSampler } from "./stitch-relief";
 import { yokeFabric } from "./yoke-fabric-preview";
 import { calculateYokeTargets } from "./yoke-plan";
+import { inYokePreviewHalf } from "./yoke-preview-view";
 
 type RGB = [number, number, number];
 type Raster = { data: Uint8ClampedArray; width: number; height: number };
@@ -155,6 +156,29 @@ export function photoDetailWeight(x: number, y: number) {
 
 /** Paint one continuous knitted surface from our merino relief. The sweater
  * photo contributes its silhouette, lighting, and original ribbed edges. */
+/** The photo only needs front course yarns, not a solved loop layout. */
+export function sweaterPhotoYarns(document: ChartDocument) {
+  const project = document.yoke;
+  if (!project) throw new Error("This chart has no yoke.");
+  if (!project.program)
+    return project.cells.map((row) => {
+      const front: string[] = [];
+      for (let column = row.length - 1; column >= 0; column--)
+        if (inYokePreviewHalf("front", column, row.length))
+          front.push(project.palette[row[column]] ?? project.palette[0]);
+      return front;
+    });
+  const plan = calculateYokeTargets(project.measurements);
+  return yokeFabric(document, "front", 0, false)
+    .rows.slice(0, plan.rounds)
+    .reverse()
+    .map((row) =>
+      row
+        .toSorted((a, b) => b.packed - a.packed)
+        .map((loop) => loop.yarn ?? project.palette[0]),
+    );
+}
+
 export function renderSweaterPhoto(
   photo: Raster,
   lighting: Uint8ClampedArray,
@@ -164,18 +188,11 @@ export function renderSweaterPhoto(
   const project = document.yoke;
   if (!project) throw new Error("This chart has no yoke.");
   const { data, width, height } = photo;
-  const plan = calculateYokeTargets(project.measurements);
-  const fabric = yokeFabric(document, "front", 0, false);
   const colours = new Map(project.palette.map((hex) => [hex, rgb(hex)]));
   const main = rgb(project.palette[0]);
-  const rounds = fabric.rows
-    .slice(0, plan.rounds)
-    .reverse()
-    .map((row) =>
-      row
-        .toSorted((a, b) => b.packed - a.packed)
-        .map((loop) => colours.get(loop.yarn ?? "") ?? main),
-    );
+  const rounds = sweaterPhotoYarns(document).map((row) =>
+    row.map((hex) => colours.get(hex) ?? main),
+  );
   const pitch = photoStitchPitch(document);
   const courseAt = new Float32Array(width * height);
   courseAt.fill(-1);
@@ -251,13 +268,13 @@ export function renderSweaterPhoto(
       }
       const light = lighting[i] / 140;
       const originalLight = data[i] / 140;
+      const knitLight = light ** 0.85 + fibre * 0.009;
+      const knitHighlight = Math.max(0, fibre) * 0.32;
+      const ribLight = originalLight ** 0.85;
+      const ribHighlight = Math.max(0, originalLight - 1) * 23;
       for (let c = 0; c < 3; c++) {
-        const knit =
-          colour[c] * (light ** 0.85 + fibre * 0.009) +
-          Math.max(0, fibre) * 0.32;
-        const photoRib =
-          colour[c] * originalLight ** 0.85 +
-          Math.max(0, originalLight - 1) * 23;
+        const knit = colour[c] * knitLight + knitHighlight;
+        const photoRib = colour[c] * ribLight + ribHighlight;
         data[i + c] = knit * (1 - rib) + photoRib * rib;
       }
     }

@@ -28,6 +28,7 @@ export function useHatPreviewWorker(
     const target = canvasRef.current;
     if (!active || !target || fallback) return;
     const canvas: HTMLCanvasElement = target;
+    canvas.dataset.previewState = "rendering";
     let stopped = false;
     let worker: Worker;
     try {
@@ -178,6 +179,6 @@ export function useHatPreviewWorker(
 
   useEffect(() => {
     if (active && !fallback) session.current?.({ angle, tilt, interactive });
-  }, [active, angle, chart, fallback, folded, interactive, tilt]);
+  }, [active, angle, chart, fallback, folded, interactive, loadRelief, tilt]);
   return active && !fallback;
 }

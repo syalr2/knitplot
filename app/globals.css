@@ -4609,6 +4609,19 @@ select:focus {
 .preview-zoom-bar .zoom-controls {
   margin-left: 0;
 }
+.preview-texture {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
+  font-size: 12px;
+}
+.preview-texture select {
+  max-width: 132px;
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 12px;
+}
 .preview-zoom-bar .zoom-controls .preview-zoom-reset {
   font-size: 12px;
   font-variant-numeric: tabular-nums;

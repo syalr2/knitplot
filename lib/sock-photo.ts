@@ -415,7 +415,7 @@ export function fitSockPreviewRounds(
 }
 
 export function renderSockPhoto(
-  ctx: CanvasRenderingContext2D,
+  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   relief: ImageData,
   chart: ChartDocument,
 ) {

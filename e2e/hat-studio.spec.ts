@@ -404,6 +404,38 @@ test("a pale folded stockinette brim keeps its brightness while the hat rotates"
   await expectStableBrimBrightness(page, "stockinette");
 });
 
+test("the hat can switch yarn textures without moving the camera", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("knitplot-tutorial-v1", "seen"),
+  );
+  await page.goto("/?studio=hat");
+  await page
+    .getByRole("dialog", { name: "Plan your hat" })
+    .getByRole("button", { name: "Open chart" })
+    .click();
+  const canvas = page.getByRole("img", {
+    name: "Rotatable knitted hat preview",
+  });
+  const texture = page.getByLabel("Yarn texture");
+  const rotation = page.getByLabel("Rotate hat");
+  const image = () =>
+    canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  const angle = await rotation.inputValue();
+  const wool = await image();
+  await texture.selectOption("mohair");
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  await expect.poll(image).not.toBe(wool);
+  const mohair = await image();
+  await texture.selectOption("wool");
+  await expect(canvas).toHaveAttribute("data-preview-state", "ready");
+  await expect.poll(image).not.toBe(mohair);
+  expect(await image()).toBe(wool);
+  await expect(rotation).toHaveValue(angle);
+});
+
 test("filling a hat crown colours decrease stitches in the knitted preview", async ({
   page,
 }, testInfo) => {
@@ -471,7 +503,6 @@ test("filling a hat crown colours decrease stitches in the knitted preview", asy
     .toEqual(
       grid.plan.counts.slice(1).map((count) => Array(count).fill("ink")),
     );
-  await page.getByRole("button", { name: "Refresh preview" }).click();
   await expect.poll(readPixels, { timeout: 15_000 }).not.toEqual(before);
   await preview.screenshot({
     path: testInfo.outputPath("recoloured-crown.png"),

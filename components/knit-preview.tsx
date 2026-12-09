@@ -9,6 +9,11 @@ import {
   swatchReliefContrast,
 } from "@/lib/stitch-relief";
 import { paintPhotographicPurl } from "@/components/photographic-purl";
+import {
+  mohairFibreColour,
+  mohairFlyaways,
+  type KnitTexture,
+} from "@/lib/yarn-material";
 
 type Props = {
   document: ChartDocument;
@@ -25,10 +30,13 @@ type ReliefSource = {
   cellWidth: number;
   cellHeight: number;
   cellsPerSide: number;
+  material?: KnitTexture;
 };
+type ReliefImage = HTMLImageElement | HTMLCanvasElement;
 
 type StitchSprite = {
   canvas: HTMLCanvasElement;
+  fibres?: HTMLCanvasElement;
   margin: number;
   width: number;
   height: number;
@@ -38,6 +46,74 @@ const RELIEF_CELL_WIDTH = 92;
 const RELIEF_CELL_HEIGHT = 73.5;
 const TEXTURE_DEPTH = 1.45;
 const MAX_BACKING_SIZE = 3600;
+const yarnLookups = new Map<string, Uint8ClampedArray>();
+const reliefSamples = new WeakMap<
+  ReliefSource,
+  {
+    tiles: Map<string, Uint8Array>;
+    bytes: number;
+  }
+>();
+const reliefSampleBudget = 6_000_000;
+
+function reusableRelief(
+  source: ReliefSource,
+  key: string,
+  sample: () => ImageData,
+) {
+  let cache = reliefSamples.get(source);
+  if (!cache) {
+    cache = { tiles: new Map(), bytes: 0 };
+    reliefSamples.set(source, cache);
+  }
+  const cached = cache.tiles.get(key);
+  if (cached) {
+    cache.tiles.delete(key);
+    cache.tiles.set(key, cached);
+    return cached;
+  }
+  const image = sample();
+  const values = new Uint8Array(image.data.length / 4);
+  for (let i = 0; i < values.length; i++) values[i] = image.data[i * 4];
+  if (values.byteLength > reliefSampleBudget) return values;
+  for (const [id, old] of cache.tiles) {
+    if (cache.bytes + values.byteLength <= reliefSampleBudget) break;
+    cache.tiles.delete(id);
+    cache.bytes -= old.byteLength;
+  }
+  cache.tiles.set(key, values);
+  cache.bytes += values.byteLength;
+  return values;
+}
+
+function yarnLookup(hex: string, decrease: boolean, soften: boolean) {
+  const key = `${hex}|${decrease}|${soften}`;
+  const cached = yarnLookups.get(key);
+  if (cached) return cached;
+  const [red, green, blue] = hexToRgb(hex);
+  const contrast = soften ? swatchReliefContrast(red, green, blue) : 1;
+  const table = new Uint8ClampedArray(256 * 3);
+  for (let value = 0; value < 256; value++) {
+    const relief = value / 128;
+    // Keep the compressed decrease's strongest highlight from reading as a hole.
+    const shade = decrease
+      ? Math.min(1.04, Math.pow(relief, TEXTURE_DEPTH))
+      : Math.pow(relief, TEXTURE_DEPTH);
+    const sheen = decrease
+      ? Math.min(12, Math.max(0, relief - 0.97) * 160)
+      : Math.max(0, relief - 0.97) * 400;
+    const softShade = contrast === 1 ? shade : 1 + (shade - 1) * contrast;
+    const softSheen = sheen * contrast;
+    const i = value * 3;
+    table[i] = red * softShade + softSheen;
+    table[i + 1] = green * softShade + softSheen;
+    table[i + 2] = blue * softShade + softSheen;
+  }
+  if (yarnLookups.size >= 64)
+    yarnLookups.delete(yarnLookups.keys().next().value!);
+  yarnLookups.set(key, table);
+  return table;
+}
 
 function hexToRgb(hex: string) {
   const value = hex.replace("#", "");
@@ -56,7 +132,7 @@ function hexToRgb(hex: string) {
   ];
 }
 
-export function makeReliefSource(image: HTMLImageElement): ReliefSource {
+export function makeReliefSource(image: ReliefImage): ReliefSource {
   const sheet = window.document.createElement("canvas");
   const tileWidth = RELIEF_CELL_WIDTH * RELIEF_CELLS_PER_SIDE;
   const tileHeight = RELIEF_CELL_HEIGHT * RELIEF_CELLS_PER_SIDE;
@@ -91,9 +167,10 @@ export function makeReliefSource(image: HTMLImageElement): ReliefSource {
 export function reliefSourceWithVariation(
   variation: number,
 ): typeof makeReliefSource {
-  let cached: { src: string; source: ReliefSource } | undefined;
+  const cached = new WeakMap<ReliefImage, ReliefSource>();
   return (image) => {
-    if (cached?.src === image.src) return cached.source;
+    const existing = cached.get(image);
+    if (existing) return existing;
     const source = makeReliefSource(image);
     const { sheet, cellsPerSide: side, cellWidth, cellHeight } = source;
     const cell = document.createElement("canvas");
@@ -146,7 +223,7 @@ export function reliefSourceWithVariation(
           cellHeight,
         );
     atlas.restore();
-    cached = { src: image.src, source };
+    cached.set(image, source);
     return source;
   };
 }
@@ -300,6 +377,49 @@ function makeStitchMask(
   return canvas;
 }
 
+function paintMohairFlyaways(
+  context: CanvasRenderingContext2D,
+  colour: [number, number, number],
+  column: number,
+  row: number,
+  width: number,
+  height: number,
+  margin: number,
+  action: StitchAction,
+) {
+  context.save();
+  context.resetTransform();
+  context.translate(margin, margin);
+  context.globalCompositeOperation = "source-over";
+  context.lineCap = "round";
+  const lean = action === "ssk" || action === "m1l" ? -0.14 : 0;
+  for (const strand of mohairFlyaways(column, row, action === "purl")) {
+    const { x, y, cx, cy, tx, ty, bright, alpha } = strand;
+    const rgb = mohairFibreColour(colour, bright).join(",");
+    const gradient = context.createLinearGradient(
+      (x + lean) * width,
+      y * height,
+      (tx + lean) * width,
+      ty * height,
+    );
+    gradient.addColorStop(0, `rgba(${rgb},${alpha * 0.25})`);
+    gradient.addColorStop(0.37, `rgba(${rgb},${alpha})`);
+    gradient.addColorStop(1, `rgba(${rgb},0)`);
+    context.strokeStyle = gradient;
+    context.lineWidth = width * (bright ? 0.043 : 0.034);
+    context.beginPath();
+    context.moveTo((x + lean) * width, y * height);
+    context.quadraticCurveTo(
+      (cx + lean) * width,
+      cy * height,
+      (tx + lean) * width,
+      ty * height,
+    );
+    context.stroke();
+  }
+  context.restore();
+}
+
 export function makeStitchSprite(
   source: ReliefSource,
   hex: string,
@@ -345,7 +465,16 @@ export function makeStitchSprite(
     context.translate(canvas.width, 0);
     context.scale(-1, 1);
     context.drawImage(left.canvas, 0, 0);
-    const sprite = { ...left, canvas };
+    let fibres: HTMLCanvasElement | undefined;
+    if (left.fibres) {
+      fibres = window.document.createElement("canvas");
+      fibres.width = left.width;
+      fibres.height = left.height;
+      const layer = fibres.getContext("2d")!;
+      layer.setTransform(-1, 0, 0, 1, fibres.width, 0);
+      layer.drawImage(left.fibres, 0, 0);
+    }
+    const sprite = { ...left, canvas, fibres };
     if (spriteCache.size >= 512)
       spriteCache.delete(spriteCache.keys().next().value!);
     spriteCache.set(key, sprite);
@@ -354,8 +483,8 @@ export function makeStitchSprite(
 
   const margin = Math.ceil(
     Math.max(
-      width * 0.6,
-      roundedHeight * 0.5,
+      width * (source.material === "mohair" ? 1.56 : 0.6),
+      roundedHeight * (source.material === "mohair" ? 1.51 : 0.5),
       ...sources.map((x) => Math.abs(x) * width),
     ),
   );
@@ -370,6 +499,35 @@ export function makeStitchSprite(
   if (!context) throw new Error("Canvas is unavailable");
   const [red, green, blue] = hexToRgb(hex);
   const contrast = softenLightYarn ? swatchReliefContrast(red, green, blue) : 1;
+  function finishSprite(): StitchSprite {
+    let fibres: HTMLCanvasElement | undefined;
+    if (source.material === "mohair") {
+      fibres = window.document.createElement("canvas");
+      fibres.width = canvasWidth;
+      fibres.height = canvasHeight;
+      paintMohairFlyaways(
+        fibres.getContext("2d")!,
+        [red, green, blue],
+        tileColumn,
+        tileRow,
+        width,
+        roundedHeight,
+        margin,
+        action,
+      );
+    }
+    const sprite = {
+      canvas,
+      fibres,
+      margin,
+      width: canvasWidth,
+      height: canvasHeight,
+    };
+    if (spriteCache.size >= 512)
+      spriteCache.delete(spriteCache.keys().next().value!);
+    spriteCache.set(key, sprite);
+    return sprite;
+  }
 
   if (action === "purl") {
     // Keep the recessed loop head where it joins the row above. Its knit V
@@ -411,54 +569,45 @@ export function makeStitchSprite(
       sources.length === 1 ? sources[0] : 0,
       contrast,
     );
-    const sprite = { canvas, margin, width: canvasWidth, height: canvasHeight };
-    if (spriteCache.size >= 512)
-      spriteCache.delete(spriteCache.keys().next().value!);
-    spriteCache.set(key, sprite);
-    return sprite;
+    return finishSprite();
   }
 
   const textureRotation = action === "ssk" || action === "m1l" ? -0.22 : 0;
-  context.save();
-  context.translate(canvasWidth / 2, canvasHeight / 2);
-  context.rotate(textureRotation);
-  context.drawImage(
-    source.sheet,
-    source.cellWidth * source.cellsPerSide +
-      tileColumn * source.cellWidth -
-      sourceMarginX,
-    source.cellHeight * source.cellsPerSide +
-      tileRow * source.cellHeight -
-      sourceMarginY,
-    source.cellWidth + sourceMarginX * 2,
-    source.cellHeight + sourceMarginY * 2,
-    -canvasWidth / 2,
-    -canvasHeight / 2,
-    canvasWidth,
-    canvasHeight,
+  const relief = reusableRelief(
+    source,
+    `${tileColumn}|${tileRow}|${width}|${roundedHeight}|${margin}|${textureRotation}`,
+    () => {
+      context.save();
+      context.translate(canvasWidth / 2, canvasHeight / 2);
+      context.rotate(textureRotation);
+      context.drawImage(
+        source.sheet,
+        source.cellWidth * source.cellsPerSide +
+          tileColumn * source.cellWidth -
+          sourceMarginX,
+        source.cellHeight * source.cellsPerSide +
+          tileRow * source.cellHeight -
+          sourceMarginY,
+        source.cellWidth + sourceMarginX * 2,
+        source.cellHeight + sourceMarginY * 2,
+        -canvasWidth / 2,
+        -canvasHeight / 2,
+        canvasWidth,
+        canvasHeight,
+      );
+      context.restore();
+      return context.getImageData(0, 0, canvasWidth, canvasHeight);
+    },
   );
-  context.restore();
-
-  const imageData = context.getImageData(0, 0, canvasWidth, canvasHeight);
+  const imageData = context.createImageData(canvasWidth, canvasHeight);
   const pixels = imageData.data;
+  const lookup = yarnLookup(hex, action === "ssk", softenLightYarn);
 
   for (let offset = 0; offset < pixels.length; offset += 4) {
-    const relief = pixels[offset] / 128;
-    // A compressed decrease must not turn its strongest photographed fibre
-    // highlight into paper-white: that reads as a hole despite full coverage.
-    const shade =
-      action === "ssk"
-        ? Math.min(1.04, Math.pow(relief, TEXTURE_DEPTH))
-        : Math.pow(relief, TEXTURE_DEPTH);
-    const sheen =
-      action === "ssk"
-        ? Math.min(12, Math.max(0, relief - 0.97) * 160)
-        : Math.max(0, relief - 0.97) * 400;
-    const softShade = contrast === 1 ? shade : 1 + (shade - 1) * contrast;
-    const softSheen = sheen * contrast;
-    pixels[offset] = red * softShade + softSheen;
-    pixels[offset + 1] = green * softShade + softSheen;
-    pixels[offset + 2] = blue * softShade + softSheen;
+    const i = relief[offset / 4] * 3;
+    pixels[offset] = lookup[i];
+    pixels[offset + 1] = lookup[i + 1];
+    pixels[offset + 2] = lookup[i + 2];
     pixels[offset + 3] = 255;
   }
 
@@ -504,11 +653,7 @@ export function makeStitchSprite(
     trace(-0.04);
   }
 
-  const sprite = { canvas, margin, width: canvasWidth, height: canvasHeight };
-  if (spriteCache.size >= 512)
-    spriteCache.delete(spriteCache.keys().next().value!);
-  spriteCache.set(key, sprite);
-  return sprite;
+  return finishSprite();
 }
 
 function drawPreview(

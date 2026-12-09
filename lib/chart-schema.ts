@@ -18,6 +18,7 @@ import {
 } from "./garment-studio";
 import { sockSectionSizes } from "./sock-knit-sections";
 import { maxFloatLimit } from "./float-warnings";
+import { knitTextures } from "./yarn-material";
 import { MAX_COLOUR_NAME_LENGTH, MAX_PALETTE_COLOURS } from "./palette-colours";
 
 import { stitchActionSchema, stitchPaletteActionSchema } from "./stitch-schema";
@@ -247,6 +248,10 @@ export const previewSettingsSchema = z
     drawingUpsideDown: z.boolean().optional(),
     floatWarningsEnabled: z.boolean().optional(),
     floatWarningLimit: z.number().int().min(1).max(maxFloatLimit).optional(),
+    knitTexture: z
+      .union([z.enum(knitTextures), z.literal("blown")])
+      .transform((texture) => (texture === "blown" ? "wool" : texture))
+      .optional(),
     repeatX: z.number().int().min(1).max(3).default(1),
     repeatY: z.number().int().min(1).max(3).default(1),
     repeatStyle: z.enum(["normal", "mirrored"]).default("normal"),

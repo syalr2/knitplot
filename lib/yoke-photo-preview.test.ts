@@ -8,15 +8,105 @@ import {
   photoSleeveWeight,
   photoStitchPitch,
   renderSweaterPhoto,
+  sweaterPhotoYarns,
 } from "./yoke-photo-preview";
+import { yokeFabric } from "./yoke-fabric-preview";
+import { yokeProgramFromProject } from "./yoke-program-from-project";
+import { withYokeProgram } from "./yoke-program-state";
+import { reflectYokeSections } from "./yoke-mirror";
 import { makeYokeFixture } from "./yoke-test-fixtures";
 import { yokeDocument } from "./yoke-document";
 import { createYokeProject } from "./yoke-project";
+import { yokePreviewYarn, sameYokePreviewGeometry } from "./preview-freshness";
 import {
   calculateYokeTargets,
   defaultYokeMeasurements,
   suggestYokeSchedule,
 } from "./yoke-plan";
+
+test("cached planned geometry reads the exact latest yarns in every yoke view", () => {
+  const measurements = defaultYokeMeasurements;
+  const plan = calculateYokeTargets(measurements);
+  const project = createYokeProject(
+    measurements,
+    suggestYokeSchedule(plan, measurements.repeats, undefined, "edges"),
+  );
+  const original = yokeDocument(project);
+  const recoloured = yokeDocument({
+    ...project,
+    palette: ["#ffeedd", "#113355", "#ffddee"],
+    cells: project.cells.map((row, r) => row.map((_, c) => (r * 3 + c) % 3)),
+  });
+  assert.equal(sameYokePreviewGeometry(original, recoloured), true);
+  assert.equal(
+    sameYokePreviewGeometry(original, { ...recoloured, gaugeRows: 40 }),
+    false,
+  );
+  assert.equal(
+    sameYokePreviewGeometry(
+      original,
+      yokeDocument(
+        createYokeProject(
+          measurements,
+          suggestYokeSchedule(plan, measurements.repeats),
+        ),
+      ),
+    ),
+    false,
+  );
+  for (const view of ["whole", "front", "back", "repeat"] as const) {
+    const old = yokeFabric(original, view, 2, false);
+    const fresh = yokeFabric(recoloured, view, 2, false);
+    assert.deepEqual(
+      old.loops.map((node) => yokePreviewYarn(recoloured, node)),
+      fresh.loops.map((node) => node.yarn),
+    );
+  }
+  assert.deepEqual(
+    sweaterPhotoYarns(recoloured),
+    yokeFabric(recoloured, "front", 0, false)
+      .rows.slice(0, plan.rounds)
+      .reverse()
+      .map((row) =>
+        row.toSorted((a, b) => b.packed - a.packed).map((node) => node.yarn),
+      ),
+  );
+});
+
+test("edited and mirrored repeats reuse geometry for yarn changes, not stitch changes", () => {
+  const project = makeYokeFixture();
+  const initial = reflectYokeSections(yokeProgramFromProject(project), [1, 3]);
+  const original = yokeDocument(withYokeProgram(project, initial));
+  const recolouredProgram = {
+    ...initial,
+    rounds: initial.rounds.map((row, r) =>
+      row.map((section, s) =>
+        section.map((op, i) => ({
+          ...op,
+          color: (r + s + i) % project.palette.length,
+        })),
+      ),
+    ),
+  };
+  const recoloured = yokeDocument(withYokeProgram(project, recolouredProgram));
+  assert.ok(sameYokePreviewGeometry(original, recoloured));
+  for (const view of ["whole", "repeat"] as const) {
+    const old = yokeFabric(original, view, 1, false);
+    const fresh = yokeFabric(recoloured, view, 1, false);
+    assert.deepEqual(
+      old.loops.map((node) => yokePreviewYarn(recoloured, node)),
+      fresh.loops.map((node) => node.yarn),
+    );
+  }
+  const changed = structuredClone(recolouredProgram);
+  changed.rounds[0][0][0].action = "purl";
+  assert.ok(
+    !sameYokePreviewGeometry(
+      original,
+      yokeDocument(withYokeProgram(project, changed)),
+    ),
+  );
+});
 
 test("a deep but valid yoke is ineligible for the sweater preview", () => {
   const input = {

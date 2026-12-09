@@ -3,10 +3,11 @@ import { useState, type RefObject } from "react";
 import type { ChartDocument } from "@/lib/chart";
 import type { YokePreviewView, YokeSweaterView } from "@/lib/yoke-preview-view";
 import { yokeRepeatSides } from "@/lib/yoke-repeat-labels";
+import { sameYokePreviewGeometry } from "@/lib/preview-freshness";
 import { ConnectedKnitPreview } from "./connected-knit-preview";
 import { YokePhotoSample } from "./yoke-photo-sample";
 import { SharePreview } from "./share-preview";
-import { PreviewZoom } from "./preview-zoom";
+import { PreviewZoom, type PreviewTextureChoice } from "./preview-zoom";
 import {
   fitsSweaterPhoto,
   SWEATER_PREVIEW_TOO_DEEP,
@@ -14,17 +15,21 @@ import {
 
 export function YokeKnittedPreview({
   document,
+  liveDocument,
   canvasRef,
   stale,
   onRefresh,
   shareName,
+  texture,
   initialView = "whole",
 }: {
   document: ChartDocument;
+  liveDocument?: ChartDocument;
   canvasRef?: RefObject<HTMLCanvasElement | null>;
   stale?: boolean;
   onRefresh?: () => void;
   shareName?: string;
+  texture?: PreviewTextureChoice;
   initialView?: "whole" | "front" | "back";
 }) {
   const [open, setOpen] = useState(true);
@@ -35,6 +40,13 @@ export function YokeKnittedPreview({
   const repeatCount = document.yoke?.measurements.repeats ?? 1;
   const selectedRepeat = Math.min(repeat, repeatCount - 1);
   const sweaterUnavailable = view === "sweater" && !fitsSweaterPhoto(document);
+  const fabricDocument =
+    view !== "sweater" &&
+    stale &&
+    liveDocument &&
+    sameYokePreviewGeometry(document, liveDocument)
+      ? liveDocument
+      : document;
   return (
     <details
       className="preview panel"
@@ -109,21 +121,21 @@ export function YokeKnittedPreview({
               )}
             </div>
           </div>
-          {stale ? (
-            <p className="preview-stale-note" role="status">
-              Preview needs a refresh.
-            </p>
-          ) : null}
           {sweaterUnavailable ? (
             <p role="status">{SWEATER_PREVIEW_TOO_DEEP}</p>
           ) : (
-            <PreviewZoom>
+            <PreviewZoom texture={texture}>
               {view === "sweater" ? (
-                <YokePhotoSample document={document} canvasRef={canvasRef} />
-              ) : (
-                <ConnectedKnitPreview
+                <YokePhotoSample
                   document={document}
                   canvasRef={canvasRef}
+                  texture={texture?.value}
+                />
+              ) : (
+                <ConnectedKnitPreview
+                  document={fabricDocument}
+                  canvasRef={canvasRef}
+                  texture={texture?.value}
                   showDiagnostics={false}
                   yokeView={view}
                   yokeRepeat={view === "repeat" ? selectedRepeat : undefined}
