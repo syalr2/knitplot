@@ -5,6 +5,7 @@ import {
   cloneDocument,
   defaultDocument,
   createStitchActions,
+  recolourStitchType,
 } from "../lib/chart";
 import { newChartTab, STORAGE_KEY, workspaceSave } from "../lib/workspace";
 import { yokeDocument } from "../lib/yoke-document";
@@ -1318,11 +1319,12 @@ test("Knit Mode splits a wide cable chart without splitting a cable", async ({
   doc.cells = doc.cells.map(() => Array(doc.width).fill(doc.palette[0].id));
   doc.stitchActions = createStitchActions(doc.width, doc.height);
   doc.stitchActions[doc.height - 1][49] = "c6f";
+  const coloured = recolourStitchType(doc, "c6f", "#aa4d76");
   await page.addInitScript(
     (workspace) => {
       localStorage.setItem("colorwork-chart-v1", JSON.stringify(workspace));
     },
-    workspaceSave([newChartTab(doc, "wide-cables")], "wide-cables"),
+    workspaceSave([newChartTab(coloured, "wide-cables")], "wide-cables"),
   );
   await page.goto("/");
   await page.getByRole("button", { name: "Knit mode", exact: true }).click();
@@ -1334,6 +1336,13 @@ test("Knit Mode splits a wide cable chart without splitting a cable", async ({
   await expect(knitMode.getByText("Columns 50–97")).toBeVisible();
   const cells = knitMode.locator(".knit-mode-chart > g:first-child > rect");
   const bottom = (await cells.count()) - 48;
+  const cableFill = knitMode.locator(".knit-mode-action-symbols rect");
+  await expect(cableFill).toHaveCount(1);
+  await expect(cableFill).toHaveAttribute("fill", "#aa4d76");
+  const cellWidth = Number(await cells.nth(bottom).getAttribute("width"));
+  expect(Number(await cableFill.getAttribute("width")) / cellWidth).toBeCloseTo(
+    5.88,
+  );
   await cells.nth(bottom + 5).click();
   await expect(knitMode.locator(".knit-current-step strong")).toHaveText("C6F");
   await knitMode

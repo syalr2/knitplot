@@ -890,17 +890,31 @@ export function KnitMode({
                       columnIndex,
                       palette.get(chartRow[columnIndex]),
                     );
+                    const foreground = contrastTextColor(background);
                     return (
-                      <text
-                        key={`${chartRowIndex}-${columnIndex}`}
-                        style={{ fill: contrastTextColor(background) }}
-                        x={(columnIndex + span / 2) * aspect}
-                        y={chartRowIndex + 0.7}
-                        textAnchor="middle"
-                        fontSize={Math.min(0.48, aspect * span * 0.42)}
-                      >
-                        {stitchActionSymbol(action)}
-                      </text>
+                      <g key={`${chartRowIndex}-${columnIndex}`}>
+                        {span > 1 && (
+                          <rect
+                            x={(columnIndex + 0.06) * aspect}
+                            y={chartRowIndex + 0.07}
+                            width={(span - 0.12) * aspect}
+                            height={0.86}
+                            rx={0.08}
+                            fill={background}
+                            stroke={foreground}
+                            strokeWidth={0.06}
+                          />
+                        )}
+                        <text
+                          style={{ fill: foreground }}
+                          x={(columnIndex + span / 2) * aspect}
+                          y={chartRowIndex + 0.7}
+                          textAnchor="middle"
+                          fontSize={Math.min(0.48, aspect * span * 0.42)}
+                        >
+                          {stitchActionSymbol(action)}
+                        </text>
+                      </g>
                     );
                   }),
                 )}
