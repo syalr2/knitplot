@@ -25,9 +25,9 @@ export default function RootLayout({
         {process.env.NEXT_PUBLIC_PRIVATE_ATTRIBUTION_ENABLED === "true" && (
           <a
             href="/privacy"
-            style={{ display: "block", textAlign: "center", padding: 12 }}
+            className="measurement-choices-link measurement-choices-fallback"
           >
-            Campaign measurement choices
+            Privacy choices
           </a>
         )}
         {accountsConfigured() && <PrivateSignupCompletion />}

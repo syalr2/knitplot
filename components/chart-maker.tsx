@@ -2797,7 +2797,14 @@ export function ChartMaker({
 
       {!knitModeOpen ? (
         <footer className="support-footer">
-          {feedbackFormId && <FeedbackForm formId={feedbackFormId} />}
+          <div className="support-footer-actions">
+            {feedbackFormId && <FeedbackForm formId={feedbackFormId} />}
+            {process.env.NEXT_PUBLIC_PRIVATE_ATTRIBUTION_ENABLED === "true" && (
+              <a className="measurement-choices-link" href="/privacy">
+                Privacy choices
+              </a>
+            )}
+          </div>
           <div className="support-footer-note">
             <p>KnitPlot is free and open source.</p>
             <p>

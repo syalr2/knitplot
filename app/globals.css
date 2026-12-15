@@ -83,6 +83,43 @@ button {
   line-height: 1.6;
   padding: 20px 24px;
 }
+.support-footer-actions {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.measurement-choices-link {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.support-footer .measurement-choices-link {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  margin-inline-start: 12px;
+  min-height: 24px;
+}
+.measurement-choices-link:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.measurement-choices-link:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 4px;
+}
+.measurement-choices-fallback {
+  display: block;
+  margin: 16px auto 24px;
+  width: fit-content;
+}
+body:has(.support-footer) > .measurement-choices-fallback {
+  display: none;
+}
 .support-footer p {
   margin: 0;
 }
@@ -90,7 +127,7 @@ button {
   margin-inline-start: auto;
   text-align: end;
 }
-.support-footer > .feedback-trigger {
+.support-footer-actions > .feedback-trigger {
   color: var(--accent-deep);
   font: inherit;
   min-height: 36px;
