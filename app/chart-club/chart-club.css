@@ -304,6 +304,17 @@
   border-radius: 0;
   box-shadow: none;
 }
+.club-garment-cover {
+  display: grid;
+  place-items: center;
+  background: white;
+}
+.club-garment-cover canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  filter: none;
+}
 .club-cover-knit p {
   display: none;
 }

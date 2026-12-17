@@ -418,6 +418,7 @@ export function renderSockPhoto(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   relief: ImageData,
   chart: ChartDocument,
+  initialRaster?: ImageData,
 ) {
   const layout = garmentChartLayout(chart);
   if (!layout?.valid) return;
@@ -444,15 +445,18 @@ export function renderSockPhoto(
   );
   const sockX = width / 2 - ((sockBox.left + sockBox.right) * sockScale) / 2;
   const sockY = height / 2 - ((sockBox.top + sockBox.bottom) * sockScale) / 2;
-  ctx.clearRect(0, 0, width, height);
-  const outline = new Path2D(sock.path);
-  ctx.save();
-  ctx.translate(sockX, sockY);
-  ctx.scale(sockScale, sockScale);
-  ctx.fillStyle = "#fff";
-  ctx.fill(outline);
-  ctx.restore();
-  const raster = ctx.getImageData(0, 0, width, height);
+  if (!initialRaster) {
+    ctx.clearRect(0, 0, width, height);
+    const outline = new Path2D(sock.path);
+    ctx.save();
+    ctx.translate(sockX, sockY);
+    ctx.scale(sockScale, sockScale);
+    ctx.fillStyle = "#fff";
+    ctx.fill(outline);
+    ctx.restore();
+  }
+  // Server share cards supply the same outline rasterized by Sharp.
+  const raster = initialRaster ?? ctx.getImageData(0, 0, width, height);
   const output = raster.data;
   const toeCounts = sock
     ? Array.from({ length: toe.rounds + 1 }, (_, rounds) =>

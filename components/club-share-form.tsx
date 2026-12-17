@@ -6,6 +6,7 @@ import { responseJson } from "@/lib/http";
 import type { ChartDocument } from "@/lib/chart";
 import type { ClubCoverSettings } from "@/lib/club-cover";
 import { yokeRepeatSides } from "@/lib/yoke-repeat-labels";
+import { garmentChartLayout } from "@/lib/garment-studio";
 import { fitsSweaterPhoto } from "@/lib/yoke-photo-preview";
 import { ClubCoverFabric } from "./club-cover-fabric";
 import { ClubCopyLink } from "./club-copy-link";
@@ -31,6 +32,8 @@ export function ClubShareForm({
     cover.kind === "yoke" &&
     cover.view === "sweater" &&
     !fitsSweaterPhoto(document);
+  const garmentUnavailable =
+    cover.kind === "garment" && !garmentChartLayout(document)?.valid;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -113,6 +116,26 @@ export function ClubShareForm({
         >
           <h2 id="club-share-cover-title">Gallery cover</h2>
           <div className="club-share-cover-controls">
+            {document.garment && (
+              <label>
+                View
+                <select
+                  value={cover.kind === "garment" ? cover.view : "repeat"}
+                  onChange={(event) =>
+                    setCover(
+                      event.target.value === "repeat"
+                        ? { kind: "chart", across: 1, down: 1, style: "normal" }
+                        : { kind: "garment", view: document.garment!.kind },
+                    )
+                  }
+                >
+                  <option value="repeat">Knitted repeat</option>
+                  <option value={document.garment.kind}>
+                    {document.garment.kind === "hat" ? "Hat" : "Sock"}
+                  </option>
+                </select>
+              </label>
+            )}
             {cover.kind === "yoke" ? (
               <>
                 <label>
@@ -157,7 +180,7 @@ export function ClubShareForm({
                   </label>
                 )}
               </>
-            ) : (
+            ) : cover.kind === "chart" ? (
               <>
                 {(["across", "down"] as const).map((dimension) => (
                   <label key={dimension}>
@@ -196,7 +219,7 @@ export function ClubShareForm({
                   </select>
                 </label>
               </>
-            )}
+            ) : null}
           </div>
           <div className="club-share-cover-preview">
             <ClubCoverFabric document={document} cover={cover} />
@@ -216,7 +239,7 @@ export function ClubShareForm({
           <button
             className="primary-button"
             type="submit"
-            disabled={sweaterUnavailable}
+            disabled={sweaterUnavailable || garmentUnavailable}
           >
             Share to Chart Club
           </button>

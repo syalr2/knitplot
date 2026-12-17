@@ -12,6 +12,10 @@ const ConnectedPreview = dynamic(
   () => import("./connected-knit-preview").then((m) => m.ConnectedKnitPreview),
   { ssr: false },
 );
+const Garment = dynamic(
+  () => import("./club-garment-cover").then((m) => m.ClubGarmentCover),
+  { ssr: false },
+);
 const Sweater = dynamic(
   () => import("./yoke-photo-sample").then((m) => m.YokePhotoSample),
   { ssr: false },
@@ -24,6 +28,7 @@ export function ClubCoverFabric({
   document: ChartDocument;
   cover: ClubCoverSettings;
 }) {
+  if (cover.kind === "garment") return <Garment document={document} />;
   if (cover.kind === "yoke" && cover.view === "sweater") {
     return fitsSweaterPhoto(document) ? (
       <Sweater document={document} />

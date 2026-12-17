@@ -4,6 +4,7 @@ import { chartSummaryFromRow } from "./chart-summary";
 import { HttpError } from "./http";
 import { stringifyKnitplot } from "./yoke-program-wire";
 import { cellAspectRatio } from "./chart";
+import { garmentChartLayout } from "./garment-studio";
 import { clubCoverSchema, readClubCover } from "./club-cover";
 import {
   fitsSweaterPhoto,
@@ -57,6 +58,12 @@ export function clubSnapshot(
   )
     throw new HttpError("Choose a knitted cover view for this chart type.");
   if (
+    cover.kind === "garment" &&
+    (cover.view !== document.garment?.kind ||
+      !garmentChartLayout(document)?.valid)
+  )
+    throw new HttpError("Choose a valid hat or sock preview for this chart.");
+  if (
     cover.kind === "yoke" &&
     cover.view === "sweater" &&
     !fitsSweaterPhoto(document)
@@ -70,9 +77,10 @@ export function clubSnapshot(
       palette,
       preview,
       cover,
-      coverRatio: document.yoke
-        ? 1
-        : (width * cellAspectRatio(document)) / height,
+      coverRatio:
+        cover.kind === "garment" || document.yoke
+          ? 1
+          : (width * cellAspectRatio(document)) / height,
     },
     editableDocument: stringifyKnitplot({ ...document, name: options.title }),
   };

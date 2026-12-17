@@ -9,6 +9,10 @@ import { layoutPreviewRows } from "./knit-preview-layout";
 import { yokeFabric } from "./yoke-fabric-preview";
 import { fitsSweaterPhoto, renderSweaterPhoto } from "./yoke-photo-preview";
 
+import { garmentChartLayout, sockPartRows } from "./garment-studio";
+import { renderHatPhoto } from "./hat-photo";
+import { fitSockPreviewRounds, renderSockPhoto } from "./sock-photo";
+
 const maxWidth = 1072;
 const maxHeight = 438;
 const fabricBackground = "#f8f6ef";
@@ -164,11 +168,81 @@ async function sweaterCover(document: ChartDocument) {
   return { png, width: photo.info.width, height: photo.info.height };
 }
 
+async function garmentCover(document: ChartDocument) {
+  const layout = garmentChartLayout(document);
+  if (!layout?.valid) throw new Error("Invalid garment cover.");
+  const width = 448;
+  const height = document.garment?.kind === "hat" ? 432 : 440;
+  const texture = await sharp(
+    join(process.cwd(), "public/textures/merino-relief.png"),
+  )
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const relief = {
+    width: texture.info.width,
+    height: texture.info.height,
+    data: new Uint8ClampedArray(texture.data),
+  } as ImageData;
+  let output: ImageData | undefined;
+  const context = {
+    canvas: { width, height },
+    createImageData: (w: number, h: number) => ({
+      width: w,
+      height: h,
+      colorSpace: "srgb" as const,
+      data: new Uint8ClampedArray(w * h * 4),
+    }),
+    putImageData: (image: ImageData) => {
+      output = image;
+    },
+  };
+  if (document.garment?.kind === "hat")
+    renderHatPhoto(context, relief, document, 0, true);
+  else {
+    const { sock } = fitSockPreviewRounds(layout, sockPartRows(document));
+    const box = sock.bounds;
+    const scale = Math.min(
+      (width - 104) / (box.right - box.left),
+      (height - 78) / (box.bottom - box.top),
+    );
+    const x = width / 2 - ((box.left + box.right) * scale) / 2;
+    const y = height / 2 - ((box.top + box.bottom) * scale) / 2;
+    const mask = await sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><path d="${sock.path}" transform="translate(${x} ${y}) scale(${scale})" fill="white"/></svg>`,
+      ),
+    )
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    renderSockPhoto(
+      context as unknown as CanvasRenderingContext2D,
+      relief,
+      document,
+      {
+        width,
+        height,
+        data: new Uint8ClampedArray(mask),
+      } as ImageData,
+    );
+  }
+  if (!output) throw new Error("Could not render garment cover.");
+  const png = await sharp(Buffer.from(output.data), {
+    raw: { width, height, channels: 4 },
+  })
+    .flatten({ background: fabricBackground })
+    .png()
+    .toBuffer();
+  return { png, width, height };
+}
+
 /** Only rasterize the public snapshot. No upload, browser JS, or remote URL. */
 export async function renderClubShareArt(
   document: ChartDocument,
   cover: ClubCoverSettings,
 ) {
+  if (cover.kind === "garment") return garmentCover(document);
   if (cover.kind === "chart")
     return rasterizeFabric(chartCover(document, cover));
   if (cover.view === "sweater" && fitsSweaterPhoto(document))

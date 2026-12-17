@@ -11,6 +11,10 @@ export const clubCoverSchema = z.discriminatedUnion("kind", [
     style: z.enum(["normal", "mirrored"]),
   }),
   z.object({
+    kind: z.literal("garment"),
+    view: z.enum(["hat", "sock"]),
+  }),
+  z.object({
     kind: z.literal("yoke"),
     view: z.enum(["whole", "front", "back", "repeat", "sweater"]),
     repeat: z.number().int().min(0).max(39),
@@ -39,6 +43,13 @@ export function readClubCover(
       repeat: 0,
     };
   }
+  if (
+    document.garment &&
+    parsed.success &&
+    parsed.data.kind === "garment" &&
+    parsed.data.view === document.garment.kind
+  )
+    return parsed.data;
   return parsed.success && parsed.data.kind === "chart"
     ? parsed.data
     : {
