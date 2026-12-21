@@ -356,6 +356,7 @@ export function YokeDesigner() {
           ) : null}
           {view === "chart" ? (
             <YokeStandardChart
+              onZoomChange={setZoom}
               project={project}
               zoom={zoom}
               selectedColor={activeColor}

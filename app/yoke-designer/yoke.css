@@ -510,3 +510,22 @@
     padding: 12px;
   }
 }
+
+.yoke-chart-viewport {
+  height: clamp(300px, 62vh, 680px);
+  overflow: auto;
+  padding: 12px;
+  background: var(--canvas);
+}
+.yoke-chart-presentation {
+  position: relative;
+  margin-inline: auto;
+}
+.yoke-chart-presentation-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.yoke-chart-presentation-content .chart-frame {
+  overflow: visible;
+}

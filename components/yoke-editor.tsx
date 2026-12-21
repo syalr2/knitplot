@@ -26,7 +26,10 @@ import { YokeStitchRevisionDialog } from "./yoke-stitch-revision-dialog";
 import { withYokeProgram } from "@/lib/yoke-program-state";
 import { useYokeIncreaseMove } from "./use-yoke-increase-move";
 import { MAX_PALETTE_COLOURS, nextPaletteColour } from "@/lib/palette-colours";
-import { isTallNarrowChart } from "@/lib/compact-chart";
+import {
+  isTallNarrowChart,
+  canPlaceYokeChartBesidePreview,
+} from "@/lib/compact-chart";
 
 export function YokeEditor({
   document,
@@ -120,12 +123,30 @@ export function YokeEditor({
   }
   const [otherZoom, setOtherZoom] = useState(100);
   const [repeatZoom, setRepeatZoom] = useState(100);
-  const zoom = view === "repeat" ? repeatZoom : otherZoom;
-  const setZoom = view === "repeat" ? setRepeatZoom : setOtherZoom;
-  const [sideways, setSideways] = useState(false);
-  const [fitRequest, setFitRequest] = useState(0);
+  const [chartZoom, setChartZoom] = useState(100);
+  const zoom =
+    view === "chart" ? chartZoom : view === "repeat" ? repeatZoom : otherZoom;
+  const setZoom =
+    view === "chart"
+      ? setChartZoom
+      : view === "repeat"
+        ? setRepeatZoom
+        : setOtherZoom;
+  const [repeatSideways, setRepeatSideways] = useState(false);
+  const [chartSideways, setChartSideways] = useState(false);
+  const sideways = view === "chart" ? chartSideways : repeatSideways;
+  const setSideways = view === "chart" ? setChartSideways : setRepeatSideways;
+  const [repeatFitRequest, setRepeatFitRequest] = useState(0);
+  const [chartFitRequest, setChartFitRequest] = useState(1);
+  const fitRequest = view === "chart" ? chartFitRequest : repeatFitRequest;
+  const setFitRequest =
+    view === "chart" ? setChartFitRequest : setRepeatFitRequest;
   const narrowChart = isTallNarrowChart(tools.drawing.document);
-  const visibleZoom = view === "chart" ? Math.max(100, zoom) : zoom;
+  const sidePreview =
+    view === "chart"
+      ? canPlaceYokeChartBesidePreview(tools.drawing.document, sideways)
+      : view === "repeat" && narrowChart && !sideways;
+  const visibleZoom = zoom;
   const [planning, setPlanning] = useState<{
     measurements?: YokeMeasurements;
   } | null>(null);
@@ -185,7 +206,11 @@ export function YokeEditor({
   }
   function moveSelectionInView(rows: number, columns: number, distance = 1) {
     const direction = upsideDown ? -1 : 1;
-    tools.nudgeSelection(rows * direction, columns * direction, distance);
+    tools.nudgeSelection(
+      (view === "chart" && sideways ? columns : rows) * direction,
+      (view === "chart" && sideways ? -rows : columns) * direction,
+      distance,
+    );
   }
   useChartEditorShortcuts(keyboardEnabled, (event) => {
     const key = event.key.toLowerCase();
@@ -250,10 +275,7 @@ export function YokeEditor({
       case "=":
       case "-":
         setZoom(
-          Math.max(
-            view === "chart" ? 100 : 1,
-            Math.min(400, visibleZoom + (key === "-" ? -50 : 50)),
-          ),
+          Math.max(1, Math.min(400, visibleZoom + (key === "-" ? -50 : 50))),
         );
         return true;
       case "0":
@@ -411,7 +433,7 @@ export function YokeEditor({
         />
       </aside>
       <StudioChartStack
-        className={`chart-stack${narrowChart && (view === "chart" || (view === "repeat" && !sideways)) ? " chart-stack--side-preview" : ""}`}
+        className={`chart-stack${sidePreview ? " chart-stack--side-preview" : ""}`}
       >
         <section className="editor panel yoke-editor-panel">
           <div className="chart-editor-controls">
@@ -491,12 +513,16 @@ export function YokeEditor({
                     <option value="back">Back-facing half</option>
                   </select>
                 ) : null}
-                {view === "repeat" ? (
+                {view === "repeat" || view === "chart" ? (
                   <div className="yoke-repeat-navigation">
                     <div
                       className="tool-group"
                       role="group"
-                      aria-label="Repeat orientation"
+                      aria-label={
+                        view === "chart"
+                          ? "Chart orientation"
+                          : "Repeat orientation"
+                      }
                     >
                       <button
                         className={!sideways ? "active" : ""}
@@ -521,8 +547,16 @@ export function YokeEditor({
                     </div>
                     <button
                       className="secondary-button"
-                      aria-label="Fit whole repeat"
-                      title="Fit whole repeat"
+                      aria-label={
+                        view === "chart"
+                          ? "Fit whole chart"
+                          : "Fit whole repeat"
+                      }
+                      title={
+                        view === "chart"
+                          ? "Fit whole chart"
+                          : "Fit whole repeat"
+                      }
                       onClick={() => setFitRequest((value) => value + 1)}
                     >
                       Fit
@@ -637,13 +671,16 @@ export function YokeEditor({
               </div>
               <YokeChartZoom
                 zoom={visibleZoom}
-                minimumZoom={view === "chart" ? 100 : 1}
+                minimumZoom={1}
                 setZoom={setZoom}
               />
             </div>
             <div className="chart-paint-stage">
               {view === "chart" ? (
                 <YokeStandardChart
+                  sideways={sideways}
+                  fitRequest={fitRequest}
+                  onZoomChange={setZoom}
                   upsideDown={upsideDown}
                   project={project}
                   zoom={visibleZoom}

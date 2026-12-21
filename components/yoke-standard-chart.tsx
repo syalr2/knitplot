@@ -5,12 +5,15 @@ import type { YokeProject } from "@/lib/yoke-project";
 import type { CellSelection, Tool } from "@/lib/chart";
 import { yokeDrawing } from "@/lib/yoke-editing";
 import type { ChartPoint } from "@/lib/yoke-move-increase";
-import { isTallNarrowChart } from "@/lib/compact-chart";
+import { YokeChartViewport } from "./yoke-chart-viewport";
 
 export function YokeStandardChart({
   project,
   zoom,
   upsideDown,
+  sideways = false,
+  fitRequest = 0,
+  onZoomChange,
   selectedColor,
   onPaint,
   onStrokeStart,
@@ -31,6 +34,9 @@ export function YokeStandardChart({
   project: YokeProject;
   zoom: number;
   upsideDown?: boolean;
+  sideways?: boolean;
+  fitRequest?: number;
+  onZoomChange: (zoom: number) => void;
   selectedColor: number;
   onPaint: (row: number, column: number) => void;
   onStrokeStart: () => void;
@@ -59,36 +65,43 @@ export function YokeStandardChart({
   const drawing = suppliedDrawing ?? fallback;
   return (
     <div className="yoke-standard-chart">
-      <ChartGrid
-        fitHeight={isTallNarrowChart(drawing.document)}
-        yarnOnly
-        upsideDown={upsideDown}
-        document={drawing.document}
-        tool={tool}
-        structureAction={null}
-        selectedColor={`yarn-${selectedColor}`}
+      <YokeChartViewport
         zoom={zoom}
-        selection={selection}
-        onSelectionChange={onSelectionChange}
-        onStrokeStart={onStrokeStart}
-        onStrokeEnd={onStrokeEnd}
-        onCellPick={onCellPick}
-        onYarnPick={onYarnPick}
-        selectionMode={onElementSelect ? "element" : "area"}
-        onElementSelect={onElementSelect}
-        onSelectionMove={onSelectionMove}
-        onSelectionResize={onSelectionResize}
-        onCellPoint={onCellPoint}
-        moveTarget={moveTarget}
-        onPaint={(chartRow, chartColumn) => {
-          if (onChartPaint) {
-            onChartPaint(chartRow, chartColumn);
-            return;
-          }
-          const cell = drawing.yokeCell(chartRow, chartColumn);
-          if (cell) onPaint(cell.row, cell.column);
-        }}
-      />
+        sideways={sideways}
+        fitRequest={fitRequest}
+        onZoomChange={onZoomChange}
+      >
+        <ChartGrid
+          hideToolHint
+          yarnOnly
+          upsideDown={upsideDown}
+          document={drawing.document}
+          tool={tool}
+          structureAction={null}
+          selectedColor={`yarn-${selectedColor}`}
+          zoom={100}
+          selection={selection}
+          onSelectionChange={onSelectionChange}
+          onStrokeStart={onStrokeStart}
+          onStrokeEnd={onStrokeEnd}
+          onCellPick={onCellPick}
+          onYarnPick={onYarnPick}
+          selectionMode={onElementSelect ? "element" : "area"}
+          onElementSelect={onElementSelect}
+          onSelectionMove={onSelectionMove}
+          onSelectionResize={onSelectionResize}
+          onCellPoint={onCellPoint}
+          moveTarget={moveTarget}
+          onPaint={(chartRow, chartColumn) => {
+            if (onChartPaint) {
+              onChartPaint(chartRow, chartColumn);
+              return;
+            }
+            const cell = drawing.yokeCell(chartRow, chartColumn);
+            if (cell) onPaint(cell.row, cell.column);
+          }}
+        />
+      </YokeChartViewport>
     </div>
   );
 }
