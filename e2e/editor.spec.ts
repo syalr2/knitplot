@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import {
   cloneDocument,
+  createCells,
   defaultDocument,
   createStitchActions,
   recolourStitchType,
@@ -29,6 +30,60 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("knitplot-tutorial-v1", "seen"),
   );
+});
+
+test("tall flat charts fit the editor and place the preview beside it only when there is room", async ({
+  page,
+}) => {
+  const tall = newChartTab(
+    {
+      ...defaultDocument,
+      name: "Tall flat chart",
+      width: 52,
+      height: 140,
+      cells: createCells(52, 140, defaultDocument.palette[0].id),
+    },
+    "tall-flat",
+  );
+  const standard = newChartTab(defaultDocument, "standard-flat");
+  await page.addInitScript(
+    ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+    { key: STORAGE_KEY, value: workspaceSave([tall, standard], tall.id) },
+  );
+  await page.setViewportSize({ width: 1344, height: 800 });
+  await page.goto("/");
+
+  const stack = page.locator(".chart-stack");
+  const chart = stack.locator(".chart-frame-compact .chart-svg");
+  const editor = stack.locator(".editor");
+  const preview = stack.locator(".preview");
+  await expect(stack).toHaveCSS("display", "grid");
+  await expect(chart).toBeVisible();
+  expect((await chart.boundingBox())!.height).toBeLessThan(560);
+  expect((await preview.boundingBox())!.x).toBeGreaterThanOrEqual(
+    (await editor.boundingBox())!.x + (await editor.boundingBox())!.width,
+  );
+  const fittedHeight = (await chart.boundingBox())!.height;
+  const zoom = page.getByRole("group", { name: "Chart zoom", exact: true });
+  await zoom.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect
+    .poll(async () => (await chart.boundingBox())!.height)
+    .toBeGreaterThan(fittedHeight);
+  await zoom.getByRole("button", { name: /Reset chart zoom/ }).click();
+
+  await page.setViewportSize({ width: 740, height: 800 });
+  await expect(stack).toHaveCSS("display", "flex");
+  expect((await preview.boundingBox())!.y).toBeGreaterThan(
+    (await editor.boundingBox())!.y,
+  );
+  expect((await chart.boundingBox())!.height).toBeLessThan(560);
+
+  await page.setViewportSize({ width: 1344, height: 800 });
+  await page
+    .getByRole("tab", { name: defaultDocument.name, exact: true })
+    .click();
+  await expect(stack).toHaveCSS("display", "flex");
+  await expect(chart).toHaveCount(0);
 });
 
 test("a new circular yoke saves adaptive short-row turns without a manual edit", async ({

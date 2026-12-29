@@ -112,7 +112,7 @@ import {
   moveHatDecrease,
   updateHatUnifiedChart,
 } from "@/lib/hat-crown-chart";
-import { isTallNarrowChart } from "@/lib/compact-chart";
+import { isTallFlatChart, isTallNarrowChart } from "@/lib/compact-chart";
 import { GarmentKnitPreview } from "@/components/garment-knit-preview";
 import { GarmentInstructions } from "@/components/garment-instructions";
 import { SockEditorSettings } from "@/components/sock-editor-settings";
@@ -302,8 +302,9 @@ export function ChartMaker({
       ? fullHatGrid
       : hatUnifiedChart(document, shownHatRepeat);
   }, [document, fullHatGrid, isHat, shownHatRepeat, hatRepeatCount]);
-  const compactDrawing =
-    !isSock && isTallNarrowChart(hatGrid?.document ?? document);
+  const compactDrawing = garment
+    ? !isSock && isTallNarrowChart(hatGrid?.document ?? document)
+    : isTallFlatChart(document);
   function studioDrawable(chart: ChartDocument, part: SockChartPart) {
     return (
       hatUnifiedChart(chart, shownHatRepeat)?.document ||
