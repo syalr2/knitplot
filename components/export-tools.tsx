@@ -362,7 +362,7 @@ export function ExportTools({
     try {
       const nextDocument = readProject(JSON.parse(await file.text()));
       onOpenProject(nextDocument);
-      setMessage("Project opened.");
+      setMessage("Project opened in a new tab.");
       closeMenu();
     } catch (error) {
       setMessage(
@@ -440,7 +440,18 @@ export function ExportTools({
             <button role="menuitem" onClick={saveProject}>
               Download editable KnitPlot file
             </button>
-            <button role="menuitem" onClick={() => inputRef.current?.click()}>
+            <button
+              role="menuitem"
+              onClick={() => {
+                if (tabsFull) {
+                  setMessage(
+                    "Close a chart tab before opening another project.",
+                  );
+                  return;
+                }
+                inputRef.current?.click();
+              }}
+            >
               Open KnitPlot file
             </button>
             {accountsEnabled ? (

@@ -1377,14 +1377,8 @@ export function ChartMaker({
   }
 
   function openProject(nextDocument: ChartDocument) {
-    if (nextDocument.yoke || document.yoke) {
-      if (!addDocumentTab(cloneDocument(nextDocument)))
-        throw new Error("Close a chart tab before opening another project.");
-      return;
-    }
-    commit(() => cloneDocument(nextDocument));
-    prepareTabView(nextDocument);
-    clampActiveKnitProgress(nextDocument.width, nextDocument.height);
+    if (!addDocumentTab(cloneDocument(nextDocument)))
+      throw new Error("Close a chart tab before opening another project.");
   }
 
   function prepareTabView(nextDocument: ChartDocument) {

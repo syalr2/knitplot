@@ -8,7 +8,12 @@ import {
   createStitchActions,
   recolourStitchType,
 } from "../lib/chart";
-import { newChartTab, STORAGE_KEY, workspaceSave } from "../lib/workspace";
+import {
+  MAX_CHART_TABS,
+  newChartTab,
+  STORAGE_KEY,
+  workspaceSave,
+} from "../lib/workspace";
 import { yokeDocument } from "../lib/yoke-document";
 import { makeYokeFixture } from "../lib/yoke-test-fixtures";
 import { createGarmentChart } from "../lib/garment-studio";
@@ -30,6 +35,85 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() =>
     localStorage.setItem("knitplot-tutorial-v1", "seen"),
   );
+});
+
+test("opening a KnitPlot file leaves the working chart untouched and never replaces a tab when full", async ({
+  page,
+}) => {
+  const original = cloneDocument(defaultDocument);
+  original.name = "Existing motif";
+  original.cells[0][0] = original.palette[1].id;
+  const working = newChartTab(original, "working-motif");
+  working.preview.repeatX = 3;
+  const tabs = [
+    working,
+    ...Array.from({ length: MAX_CHART_TABS - 2 }, (_, index) =>
+      newChartTab(defaultDocument, `other-${index}`),
+    ),
+  ];
+  await page.addInitScript(
+    ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+    { key: STORAGE_KEY, value: workspaceSave(tabs, working.id) },
+  );
+  await page.goto("/");
+  const originalTab = page.getByRole("tab", {
+    name: original.name,
+    exact: true,
+  });
+  await expect(originalTab).toHaveAttribute("aria-selected", "true");
+
+  const openFile = async () => {
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Open KnitPlot file" }).click();
+  };
+  const fileChooser = page.waitForEvent("filechooser");
+  await openFile();
+  await (
+    await fileChooser
+  ).setFiles({
+    name: "another-chart.knitplot",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: "colorwork-chart",
+        version: 2,
+        document: { ...defaultDocument, name: "Imported motif" },
+      }),
+    ),
+  });
+  const imported = page.getByRole("tab", {
+    name: "Imported motif",
+    exact: true,
+  });
+  await expect(imported).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveCount(MAX_CHART_TABS);
+  await expect(originalTab).toBeAttached();
+
+  await openFile();
+  await expect(
+    page.getByText("Close a chart tab before opening another project."),
+  ).toBeVisible();
+  await expect(imported).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveCount(MAX_CHART_TABS);
+
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ key, id }) => {
+          const saved = JSON.parse(localStorage.getItem(key)!);
+          const tab = saved.tabs.find(
+            (entry: { id: string }) => entry.id === id,
+          );
+          return [
+            tab.document.name,
+            tab.document.cells[0][0],
+            tab.preview.repeatX,
+          ];
+        },
+        { key: STORAGE_KEY, id: working.id },
+      ),
+    )
+    .toEqual([original.name, original.palette[1].id, 3]);
 });
 
 test("tall flat charts fit the editor and place the preview beside it only when there is room", async ({

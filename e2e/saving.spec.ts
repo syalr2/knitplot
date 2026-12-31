@@ -128,6 +128,50 @@ async function start(
   await expect(name(page)).toHaveValue("Original");
 }
 
+test("opening and editing a local project never autosaves over the active cloud chart", async ({
+  page,
+  context,
+}) => {
+  const server = cloud();
+  await start(page, context, server);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "File", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open KnitPlot file" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "vest.knitplot",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: "colorwork-chart",
+        version: 2,
+        document: { ...defaultDocument, name: "Imported vest" },
+      }),
+    ),
+  });
+  await expect(name(page)).toHaveValue("Imported vest");
+  await edit(page, "Edited vest");
+  await expect
+    .poll(async () => {
+      const workspace = await saved(page);
+      const imported = workspace.tabs.find(
+        (tab) => tab.id === workspace.activeTabId,
+      );
+      return [
+        imported?.document.name,
+        imported?.cloudId ?? null,
+        workspace.tabs.find((tab) => tab.cloudId === id)?.document.name,
+      ];
+    })
+    .toEqual(["Edited vest", null, "Original"]);
+  // Give autosave time to flush if it mistakenly inherited the cloud link.
+  await page.waitForTimeout(1500);
+  expect(server.writes).toEqual([]);
+  expect(server.version).toBe(1);
+  expect(server.data).toEqual(initial);
+});
+
 test("two independent windows cannot overwrite the same cloud revision", async ({
   page,
   context,
