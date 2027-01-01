@@ -19,6 +19,7 @@ type Props = {
   applyGaugeDraft: (field: keyof GaugeDraft) => void;
   changeGaugeUnit: (unit: ChartDocument["gaugeUnit"]) => void;
   setResizeDialogOpen: Dispatch<SetStateAction<boolean>>;
+  onEditLines?: () => void;
   dimensionsValid: boolean;
   dimensionsChanged: boolean;
 };
@@ -33,6 +34,7 @@ export function ChartMeasurementsPanel({
   applyGaugeDraft,
   changeGaugeUnit,
   setResizeDialogOpen,
+  onEditLines,
   dimensionsValid,
   dimensionsChanged,
 }: Props) {
@@ -86,6 +88,16 @@ export function ChartMeasurementsPanel({
               >
                 Resize chart
               </button>
+              {onEditLines && (
+                <button
+                  type="button"
+                  className="secondary-button sidebar-action"
+                  aria-haspopup="dialog"
+                  onClick={onEditLines}
+                >
+                  Edit rows &amp; columns
+                </button>
+              )}
             </div>
           </details>
 

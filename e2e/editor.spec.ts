@@ -37,6 +37,33 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test("single row and column edits shift a regular chart and can be undone", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const open = page.getByRole("button", {
+    name: "Edit rows & columns",
+    exact: true,
+  });
+  const chart = (width: number, height: number) =>
+    page.getByRole("img", {
+      name: `${width} stitch by ${height} row colorwork chart`,
+    });
+  await expect(chart(18, 14)).toBeVisible();
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Edit rows & columns" });
+  await dialog.getByRole("button", { name: "Remove column" }).click();
+  await expect(chart(17, 14)).toBeVisible();
+  await open.click();
+  await dialog.getByLabel("Edit a").selectOption("row");
+  await dialog.getByLabel("Row number").fill("14");
+  await dialog.getByRole("button", { name: "Add above" }).click();
+  await expect(chart(17, 15)).toBeVisible();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(chart(18, 14)).toBeVisible();
+});
+
 test("opening a KnitPlot file leaves the working chart untouched and never replaces a tab when full", async ({
   page,
 }) => {

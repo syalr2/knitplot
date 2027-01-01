@@ -4902,6 +4902,56 @@ select:focus {
   display: grid;
   gap: 4px;
 }
+.chart-line-dialog {
+  background: var(--panel);
+  width: min(92vw, 410px);
+}
+.chart-line-dialog .close-dialog {
+  min-width: 34px;
+  min-height: 34px;
+  box-shadow: none;
+}
+.chart-line-intro {
+  margin: 4px 0 14px;
+}
+.chart-line-position {
+  background: var(--canvas);
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.chart-line-dialog .two-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.chart-line-dialog .chart-line-position label,
+.chart-line-dialog .chart-line-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+.chart-line-position :is(input, select) {
+  min-width: 0;
+  font-size: 14px;
+}
+.chart-line-position .chart-line-hint {
+  margin: 6px 0 0;
+}
+.chart-line-actions {
+  margin: 12px 0 10px;
+}
+.chart-line-actions button {
+  flex: 1 0 auto;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.chart-line-actions .chart-line-remove,
+.chart-line-error {
+  color: #8c473b;
+}
+.chart-line-footer {
+  border-top: 1px solid var(--line-soft);
+  margin: 0;
+  padding-top: 9px;
+}
 .chart-resize-handle {
   fill: var(--field);
   stroke: #346ca0;

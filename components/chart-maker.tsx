@@ -104,6 +104,8 @@ import { FeedbackForm } from "@/components/feedback-form";
 import { useChartEditorShortcuts } from "@/components/use-chart-editor-shortcuts";
 import { ChartShortcutsDialog } from "@/components/chart-shortcuts-dialog";
 import { SelectionResizeDialog } from "@/components/selection-resize-dialog";
+import { ChartLineDialog } from "@/components/chart-line-dialog";
+import { editChartLine } from "@/lib/chart-line-edit";
 import { useFloatingPlacement } from "@/components/use-floating-placement";
 import { GarmentSetupDialog } from "@/components/garment-setup-dialog";
 import {
@@ -363,6 +365,7 @@ export function ChartMaker({
     },
   );
   const [resizeDialogOpen, setResizeDialogOpen] = useState(false);
+  const [lineDialogOpen, setLineDialogOpen] = useState(false);
   const [selectionResizeOpen, setSelectionResizeOpen] = useState(false);
   const [closingTabId, setClosingTabId] = useState<string | null>(null);
   const [closingBusy, setClosingBusy] = useState(false);
@@ -2028,6 +2031,9 @@ export function ChartMaker({
                     commit((current) => ({ ...current, gaugeUnit }));
                 }}
                 setResizeDialogOpen={setResizeDialogOpen}
+                onEditLines={
+                  !garment ? () => setLineDialogOpen(true) : undefined
+                }
                 dimensionsValid={dimensionsValid}
                 dimensionsChanged={dimensionsChanged}
               />
@@ -2824,6 +2830,23 @@ export function ChartMaker({
             applySelectionEdit({ type: "resize", width, height })
           }
           onClose={() => setSelectionResizeOpen(false)}
+        />
+      )}
+      {lineDialogOpen && !document.yoke && !garment && (
+        <ChartLineDialog
+          key={activeTabId}
+          chart={document}
+          initialColumn={selection ? selection.startColumn + 1 : 1}
+          initialRow={selection ? document.height - selection.startRow : 1}
+          onApply={(edit) => {
+            const next = editChartLine(document, edit);
+            placement.cancel();
+            commitDrawing(() => next);
+            setSelection(null);
+            setPasteError("");
+            clampActiveKnitProgress(next.width, next.height);
+          }}
+          onClose={() => setLineDialogOpen(false)}
         />
       )}
       {resizeDialogOpen ? (
